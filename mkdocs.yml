@@ -4,7 +4,6 @@ site_url: https://github.com/twardoch/twat-text
 repo_url: https://github.com/twardoch/twat-text
 repo_name: twardoch/twat-text
 edit_uri: edit/main/docs/
-
 theme:
   name: material
   palette:
@@ -34,7 +33,6 @@ theme:
     - content.tabs.link
   icon:
     repo: fontawesome/brands/github
-
 markdown_extensions:
   - admonition
   - pymdownx.details
@@ -52,7 +50,6 @@ markdown_extensions:
   - tables
   - attr_list
   - md_in_html
-
 plugins:
   - search
   - mkdocstrings:
@@ -63,12 +60,10 @@ plugins:
             show_source: true
             show_root_heading: true
             show_symbol_type_heading: true
-
 extra:
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/twardoch/twat-text
-
 nav:
   - Home: index.md
   - CLI Reference: cli.md

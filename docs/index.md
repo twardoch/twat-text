@@ -51,21 +51,21 @@ label = classify(message, labels=["support", "sales", "spam"])
 
 ## Available functions
 
-| Function | Kind | Description |
-|---|---|---|
-| `normalize_text` | deterministic | Unicode normalization + smart-quote replacement |
-| `clean_text` | deterministic | Whitespace collapse, paragraph preservation |
-| `chunk_text` | deterministic | Split text into sized chunks with optional overlap |
-| `context_window_chunks` | deterministic | Chunk by estimated token budget |
-| `extract_urls` | deterministic | Find HTTP(S) URLs |
-| `extract_emails` | deterministic | Find email addresses |
-| `extract_numbers` | deterministic | Extract integers and decimals |
-| `markdown_to_plain` | deterministic | Strip Markdown syntax |
-| `html_to_plain` | deterministic | Parse HTML to readable plain text |
-| `plain_to_html` | deterministic | Wrap paragraphs in `<p>` tags |
-| `convert_text` | deterministic | Convert between plain / markdown / HTML |
-| `estimate_tokens` | deterministic | Character-based token count estimate |
-| `summarize` | LLM-backed | Summarize via `twat_llm` |
-| `rewrite` | LLM-backed | Rewrite with an instruction via `twat_llm` |
-| `extract_structured` | LLM-backed | Extract JSON/structured data via `twat_llm` |
-| `classify` | LLM-backed | Label text from a list via `twat_llm` |
+| Function                | Kind          | Description                                        |
+| ----------------------- | ------------- | -------------------------------------------------- |
+| `normalize_text`        | deterministic | Unicode normalization + smart-quote replacement    |
+| `clean_text`            | deterministic | Whitespace collapse, paragraph preservation        |
+| `chunk_text`            | deterministic | Split text into sized chunks with optional overlap |
+| `context_window_chunks` | deterministic | Chunk by estimated token budget                    |
+| `extract_urls`          | deterministic | Find HTTP(S) URLs                                  |
+| `extract_emails`        | deterministic | Find email addresses                               |
+| `extract_numbers`       | deterministic | Extract integers and decimals                      |
+| `markdown_to_plain`     | deterministic | Strip Markdown syntax                              |
+| `html_to_plain`         | deterministic | Parse HTML to readable plain text                  |
+| `plain_to_html`         | deterministic | Wrap paragraphs in `<p>` tags                      |
+| `convert_text`          | deterministic | Convert between plain / markdown / HTML            |
+| `estimate_tokens`       | deterministic | Character-based token count estimate               |
+| `summarize`             | LLM-backed    | Summarize via `twat_llm`                           |
+| `rewrite`               | LLM-backed    | Rewrite with an instruction via `twat_llm`         |
+| `extract_structured`    | LLM-backed    | Extract JSON/structured data via `twat_llm`        |
+| `classify`              | LLM-backed    | Label text from a list via `twat_llm`              |

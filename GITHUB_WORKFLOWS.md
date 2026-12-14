@@ -417,27 +417,32 @@ jobs:
 
 ## Manual Installation Steps
 
-1. **Update the Push Workflow**: 
+1. **Update the Push Workflow**:
+
    - Replace the content of `.github/workflows/push.yml` with the first YAML above
    - The main change is multiplatform testing (added Windows and macOS)
 
-2. **Replace the Release Workflow**:
+1. **Replace the Release Workflow**:
+
    - Replace the content of `.github/workflows/release.yml` with the second YAML above
    - This adds comprehensive multiplatform binary builds and enhanced release management
 
-3. **Required Secrets**:
+1. **Required Secrets**:
+
    - Ensure `PYPI_TOKEN` is set in your repository secrets for PyPI publishing
    - `GITHUB_TOKEN` is automatically available
 
 ## Features of the Enhanced Workflows
 
 ### Push Workflow (CI)
+
 - **Multiplatform Testing**: Ubuntu, Windows, macOS
 - **Python Matrix**: 3.10, 3.11, 3.12
 - **Code Quality**: Ruff linting and formatting
 - **Coverage Reports**: Uploaded as artifacts
 
 ### Release Workflow (CD)
+
 - **Comprehensive Testing**: All platforms before release
 - **Binary Builds**: PyInstaller-based executables for all platforms
 - **GitHub Releases**: Automated with binaries and Python packages

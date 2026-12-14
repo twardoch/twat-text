@@ -14,7 +14,7 @@ Or via the twat host dispatcher once the plugin is installed:
 twat text [COMMAND] [ARGS]
 ```
 
----
+______________________________________________________________________
 
 ## Commands
 
@@ -27,7 +27,7 @@ twat-text version
 # 1.2.3
 ```
 
----
+______________________________________________________________________
 
 ### `tokenize`
 
@@ -43,11 +43,11 @@ twat-text tokenize "Hello world" --chars-per-token 3
 
 **Options**
 
-| Flag | Default | Description |
-|---|---|---|
-| `--chars-per-token` | `4` | Characters per token for the estimate |
+| Flag                | Default | Description                           |
+| ------------------- | ------- | ------------------------------------- |
+| `--chars-per-token` | `4`     | Characters per token for the estimate |
 
----
+______________________________________________________________________
 
 ### `clean`
 
@@ -71,12 +71,12 @@ twat-text clean "Para one\n\nPara two" --no-keep-paragraphs
 
 **Options**
 
-| Flag | Default | Description |
-|---|---|---|
-| `--lowercase` | `False` | Convert output to lowercase |
-| `--keep-paragraphs` | `True` | Preserve paragraph boundaries |
+| Flag                | Default | Description                   |
+| ------------------- | ------- | ----------------------------- |
+| `--lowercase`       | `False` | Convert output to lowercase   |
+| `--keep-paragraphs` | `True`  | Preserve paragraph boundaries |
 
----
+______________________________________________________________________
 
 ### `markdown`
 
@@ -95,12 +95,12 @@ twat-text markdown "Hello world" --source plain --target html
 
 **Options**
 
-| Flag | Default | Choices |
-|---|---|---|
+| Flag       | Default    | Choices                     |
+| ---------- | ---------- | --------------------------- |
 | `--source` | `markdown` | `plain`, `markdown`, `html` |
-| `--target` | `plain` | `plain`, `html` |
+| `--target` | `plain`    | `plain`, `html`             |
 
----
+______________________________________________________________________
 
 ### `summarize`
 
@@ -114,21 +114,21 @@ twat-text summarize "Long article text..." --instruction "Focus on key dates"
 
 **Options**
 
-| Flag | Default | Description |
-|---|---|---|
-| `--instruction` | `None` | Optional prompt directive for the LLM |
+| Flag            | Default | Description                           |
+| --------------- | ------- | ------------------------------------- |
+| `--instruction` | `None`  | Optional prompt directive for the LLM |
 
----
+______________________________________________________________________
 
 ## Standalone entry-points
 
 Each subcommand is also callable directly:
 
-| Command | Entry-point |
-|---|---|
-| `twat-text version` | `twat-text-version` |
-| `twat-text tokenize` | `twat-text-tokenize` |
-| `twat-text clean` | `twat-text-clean` |
-| `twat-text markdown` | `twat-text-markdown` |
-| `twat-text summarize` | `twat-text-summarize` |
+| Command                 | Entry-point             |
+| ----------------------- | ----------------------- |
+| `twat-text version`     | `twat-text-version`     |
+| `twat-text tokenize`    | `twat-text-tokenize`    |
+| `twat-text clean`       | `twat-text-clean`       |
+| `twat-text markdown`    | `twat-text-markdown`    |
+| `twat-text summarize`   | `twat-text-summarize`   |
 | `twat-text detect-lang` | `twat-text-detect-lang` |

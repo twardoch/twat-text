@@ -15,13 +15,13 @@ pip install "twat-text[aps]"
 
 ## Pipeline
 
-| Module | Command | What it does |
-| --- | --- | --- |
-| `twat_text.aps.books` | `twat-aps-books` | Chunk sources, dispatch APS jobs, publish accepted output |
-| `twat_text.aps.quality` | `twat-aps-quality` | Audit accepted output against the source and calibrate reviewers |
-| `twat_text.aps.semantics` | `twat-aps-semantics` | Extract a semantic hierarchy from accepted APS output |
-| `twat_text.aps.transport` | — | One raw POST per attempt, run in a killable worker process |
-| `twat_text.aps.unorouter` | — | Direct dispatch to pinned free UnoRouter models |
+| Module                    | Command              | What it does                                                     |
+| ------------------------- | -------------------- | ---------------------------------------------------------------- |
+| `twat_text.aps.books`     | `twat-aps-books`     | Chunk sources, dispatch APS jobs, publish accepted output        |
+| `twat_text.aps.quality`   | `twat-aps-quality`   | Audit accepted output against the source and calibrate reviewers |
+| `twat_text.aps.semantics` | `twat-aps-semantics` | Extract a semantic hierarchy from accepted APS output            |
+| `twat_text.aps.transport` | —                    | One raw POST per attempt, run in a killable worker process       |
+| `twat_text.aps.unorouter` | —                    | Direct dispatch to pinned free UnoRouter models                  |
 
 Each command is also runnable as `python -m twat_text.aps.<module> --help`.
 
@@ -52,9 +52,9 @@ The system prompt ships as `aps-prompt.txt` inside the package.
 
 ## Paths and environment
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `TWAT_TEXT_APS_BASE` | `./_private` | Base for default `--work` and `--output` paths |
+| Variable                 | Default        | Purpose                                              |
+| ------------------------ | -------------- | ---------------------------------------------------- |
+| `TWAT_TEXT_APS_BASE`     | `./_private`   | Base for default `--work` and `--output` paths       |
 | `TWAT_TEXT_FREELLM_PATH` | local checkout | Directory that provides the `freellm` gateway client |
 
 Pass `--work` and `--output` explicitly in scripts; the defaults exist for interactive use.

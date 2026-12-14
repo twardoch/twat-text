@@ -57,6 +57,6 @@ Initial release of the twat-text package.
 - Development workflow with Hatch, ruff, mypy.
 - MIT License.
 
-[Unreleased]: https://github.com/twardoch/twat-text/compare/v0.1.0...HEAD
-[v0.1.0]: https://github.com/twardoch/twat-text/compare/v0.0.1...v0.1.0
+[unreleased]: https://github.com/twardoch/twat-text/compare/v0.1.0...HEAD
 [v0.0.1]: https://github.com/twardoch/twat-text/releases/tag/v0.0.1
+[v0.1.0]: https://github.com/twardoch/twat-text/compare/v0.0.1...v0.1.0
