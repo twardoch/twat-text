@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `detect-lang` requests and validates an ISO 639-1 language code.
 - Command line switches accept `=true` or `=false` and reject other values.
 - APS checks all book destinations against the sources and live database before publication.
+  It creates and resolves the output directory first so paths like `out/fresh/..` cannot
+  hide a linked destination until after another book has been replaced.
   It rejects linked book outputs, semantic pointers and snapshot files even with `--overwrite`.
 - The frozen APS calibration files had been reformatted, breaking their recorded checksum.
 - The test environment now installs the APS dependencies.

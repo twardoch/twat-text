@@ -69,6 +69,21 @@ def test_publication_refuses_linked_destination(tmp_path: Path, name: str, link:
             assert target.samefile(out / name)
 
 
+def test_publication_checks_links_through_missing_parent_before_overwrite(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    first = out / "first.md"
+    first.write_text("prior content")
+    second = out / "second.md"
+    second.symlink_to(first.name)
+    with closing(books.connect(tmp_path / "work")) as db:
+        prepare_pair(db, tmp_path / "source")
+        with pytest.raises(ValueError, match="non-symlink"):
+            books.publish(db, out / "fresh" / "..", overwrite=True)
+    assert first.read_text() == "prior content"
+    assert second.is_symlink() and second.samefile(first)
+
+
 def test_publication_respects_output_filesystem_case_rules(tmp_path: Path) -> None:
     roots = [tmp_path / "one", tmp_path / "two"]
     for root, name in zip(roots, ("Manual", "manual"), strict=True):
@@ -97,7 +112,7 @@ def test_publication_refuses_escaping_book_id(tmp_path: Path) -> None:
         out = tmp_path / "out"
         with pytest.raises(ValueError):
             books.publish(db, out, overwrite=True)
-        assert not out.exists()
+        assert not list(out.iterdir())
         assert not (tmp_path / "outside.md").exists()
 
 
@@ -560,7 +575,7 @@ class ScaleTests(unittest.TestCase):
         self.assertEqual((staging / "0.old").read_text(), "Prior owner artifact.")
         self.assertEqual(target.read_text(), self.text)
         self.assertIn(
-            f"unaccepted output may remain at {target}",
+            f"unaccepted output may remain at {target.resolve()}",
             "\n".join(caught.exception.__notes__),
         )
 

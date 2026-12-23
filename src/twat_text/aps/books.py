@@ -773,6 +773,8 @@ def publish(db: sqlite3.Connection, output: Path, *, overwrite: bool = False) ->
     from . import quality as aps_quality
 
     with aps_quality.acceptance_snapshot(db, reserve=True) as snapshot:
+        output.mkdir(parents=True, exist_ok=True)
+        output = output.resolve(strict=True)
         sources = set(snapshot.paths).union(path for _, path in snapshot.sources)
         sources.update(path for _, _, path in db.execute("PRAGMA database_list") if path)
         targets = {}
@@ -789,7 +791,6 @@ def publish(db: sqlite3.Connection, output: Path, *, overwrite: bool = False) ->
             targets[book_id] = publication_file(output, f"{book_id}.md", sources, overwrite=overwrite)
 
         replaced = []
-        output.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix=".aps-publish-", dir=output))
         preserve_recovery = False
         try:
