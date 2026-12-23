@@ -10,6 +10,7 @@ import sqlite3
 from pathlib import Path
 import time
 
+from ._extra import require
 from . import books
 from . import transport
 from . import unorouter as direct
@@ -66,7 +67,7 @@ def sha(value):
 
 
 def encode(text):
-    from cerebrate_file.tokenizer import encode_text
+    encode_text = require("cerebrate_file.tokenizer").encode_text
 
     return encode_text(text)
 
@@ -175,7 +176,7 @@ def register(db, row):
 
 def windows(text, limit, tokenizer=encode):
     """Review-only windows: exact roundtrip, never change a stored source chunk."""
-    from semantic_text_splitter import TextSplitter
+    TextSplitter = require("semantic_text_splitter").TextSplitter  # noqa: N806
 
     parts = TextSplitter.from_callback(lambda s: len(tokenizer(s)), limit, trim=False).chunks(text)
     if "".join(parts) != text or any(len(tokenizer(p)) > limit for p in parts):

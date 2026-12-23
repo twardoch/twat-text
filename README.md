@@ -10,6 +10,8 @@ It keeps deterministic text algorithms local and delegates LLM-powered operation
 pip install twat-text
 ```
 
+Requires Python 3.12 or later.
+
 ## Deterministic API
 
 ```python
@@ -71,9 +73,10 @@ See [docs/aps.md](docs/aps.md) for the quality audit and semantic hierarchy comm
 ## Development
 
 ```bash
-hatch run test
-hatch run lint
-hatch run type-check
+uvx hatch test
+uvx ruff check --no-fix src tests
+uvx ruff format --check src tests
+uv build
 ```
 
 The compatibility `Config` and `process_data` API remains available, but `process_data` now returns cleaned text, chunks, simple extracted values, and an estimated token count instead of an empty placeholder.

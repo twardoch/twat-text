@@ -267,7 +267,11 @@ class _TwatLlmModule(Protocol):
 
 
 def _twat_llm() -> _TwatLlmModule:
-    return cast(_TwatLlmModule, import_module("twat_llm"))
+    try:
+        return cast(_TwatLlmModule, import_module("twat_llm"))
+    except ImportError as error:
+        msg = "twat_llm is not installed: run `uv pip install 'twat-text[llm]'`"
+        raise ImportError(msg) from error
 
 
 def _llm_summarize_text(text: str, *, instruction: str | None = None, model_ids: list[str] | None = None) -> str:

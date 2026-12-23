@@ -5,6 +5,7 @@ import argparse
 from collections import Counter
 from bisect import bisect_left
 from dataclasses import dataclass
+from functools import cache
 from types import MappingProxyType
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -20,9 +21,15 @@ import tempfile
 import time
 
 from . import transport as aps_transport
-from markdown_it import MarkdownIt
+from ._extra import require
 
-MARKDOWN = MarkdownIt("commonmark").enable("table")
+
+@cache
+def _markdown():
+    """CommonMark parser with tables, built on first use."""
+    return require("markdown_it").MarkdownIt("commonmark").enable("table")
+
+
 PROTECTED_BLOCKS = {"heading_open", "fence", "code_block", "table_open"}
 
 BASE = Path(os.environ.get("TWAT_TEXT_APS_BASE") or Path.cwd() / "_private")
@@ -78,7 +85,7 @@ def markdown_source(text):
             (index + 1 for index in range(1, len(lines)) if lines[index].strip() == "---"),
             len(lines),
         )
-    return lines, frontmatter, MARKDOWN.parse("".join(lines[frontmatter:]))
+    return lines, frontmatter, _markdown().parse("".join(lines[frontmatter:]))
 
 
 def segments(text, limit, encode, split):
@@ -839,9 +846,9 @@ def main():
                 parser.error("reconcile-poe requires --poe-reconciliation JSON_FILE")
             reconcile_poe(db, json.loads(args.poe_reconciliation.read_text()))
         elif args.command == "prepare":
-            from cerebrate_file.tokenizer import encode_text
-            from semantic_text_splitter import TextSplitter
-            from loguru import logger
+            encode_text = require("cerebrate_file.tokenizer").encode_text
+            TextSplitter = require("semantic_text_splitter").TextSplitter  # noqa: N806
+            logger = require("loguru").logger
 
             logger.disable("cerebrate_file")
 
@@ -858,9 +865,9 @@ def main():
             )
         elif args.command == "run":
             # Require prepare again to reject stale inputs and prompt before resuming.
-            from cerebrate_file.tokenizer import encode_text
-            from semantic_text_splitter import TextSplitter
-            from loguru import logger
+            encode_text = require("cerebrate_file.tokenizer").encode_text
+            TextSplitter = require("semantic_text_splitter").TextSplitter  # noqa: N806
+            logger = require("loguru").logger
 
             logger.disable("cerebrate_file")
 

@@ -23,16 +23,14 @@ packages = ["src/twat_text"]
 [project]
 name = "twat-text"
 dynamic = ["version"] # Version is determined dynamically from VCS
-description = ""
+description = "Text utilities and APS corpus processing for twat"
 readme = "README.md"
-requires-python = ">=3.10" # Minimum Python version required
+requires-python = ">=3.12"
 license = "MIT"
 keywords = []
 classifiers = [
   "Development Status :: 4 - Beta",
   "Programming Language :: Python",
-  "Programming Language :: Python :: 3.10",
-  "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: Implementation :: CPython",
   "Programming Language :: Python :: Implementation :: PyPy",
@@ -93,42 +91,11 @@ version_scheme = "post-release"
 version-file = "src/twat_text/__version__.py"
 
 # Default development environment configuration
-[tool.hatch.envs.default]
-dependencies = [
-  "pytest",       # Testing framework
-  "pytest-cov",   # Coverage reporting
-  "mypy>=1.15.0", # Static type checker
-  "ruff>=0.9.6",  # Fast Python linter
-]
+[tool.hatch.envs.hatch-test]
+features = ["test", "aps"]
 
-# Scripts available in the default environment
-[tool.hatch.envs.default.scripts]
-test = "pytest {args:tests}"
-test-cov = "pytest --cov-report=term-missing --cov-config=pyproject.toml --cov=src/twat_text --cov=tests {args:tests}"
-type-check = "mypy src/twat_text tests"
-lint = ["ruff check src/twat_text tests", "ruff format src/twat_text tests"]
-
-# Python version matrix for testing
-[[tool.hatch.envs.all.matrix]]
-python = ["3.10", "3.11", "3.12"]
-
-# Linting environment configuration
-[tool.hatch.envs.lint]
-detached = true # Run in isolated environment
-dependencies = [
-  "mypy>=1.15.0", # Static type checker
-  "ruff>=0.9.6",  # Fast Python linter
-]
-
-# Linting environment scripts
-[tool.hatch.envs.lint.scripts]
-typing = "mypy --install-types --non-interactive {args:src/twat_text tests}"
-style = ["ruff check {args:.}", "ruff format {args:.}"]
-fmt = ["ruff format {args:.}", "ruff check --fix {args:.}"]
-all = ["style", "typing"]
-# Ruff (linter) configuration
 [tool.ruff]
-target-version = "py310"
+target-version = "py312"
 line-length = 120
 
 # Ruff lint rules configuration
@@ -233,7 +200,7 @@ ignore = [
 ]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.12"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
@@ -291,7 +258,13 @@ docs = [
   "mkdocstrings[python]>=0.27.0",
 ]
 
-all = ["twat>=1.8.1", "twat-llm[all]>=2.7.7"]
+all = [
+  "twat-llm[all]>=2.7.7",
+  "markdown-it-py>=3.0.0",
+  "semantic-text-splitter>=0.29.0",
+  "cerebrate-file>=1.0.36",
+  "loguru>=0.7.0",
+]
 build = [
   "pyinstaller>=6.0.0", # For building binaries
   "build>=1.0.0",       # Build tools
@@ -301,17 +274,6 @@ build = [
 
 # Test environment configuration
 llm = ["twat-llm[all]>=2.7.7"]
-[tool.hatch.envs.test]
-dependencies = [".[test]"]
-
-# Test environment scripts
-[tool.hatch.envs.test.scripts]
-test = "python -m pytest -n auto {args:tests}"
-test-cov = "python -m pytest -n auto --cov-report=term-missing --cov-config=pyproject.toml --cov=src/twat_text --cov=tests {args:tests}"
-bench = "python -m pytest -v -p no:briefcase tests/test_benchmark.py --benchmark-only"
-bench-save = "python -m pytest -v -p no:briefcase tests/test_benchmark.py --benchmark-only --benchmark-json=benchmark/results.json"
-
-# Pytest configuration
 [tool.pytest.ini_options]
 markers = [
   "benchmark: marks tests as benchmarks (select with '-m benchmark')",

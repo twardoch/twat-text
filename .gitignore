@@ -316,3 +316,11 @@ _private
 VERSION.txt
 dist/
 site/
+.specstory/
+.cursor/
+.cursorrules
+.sisyphus/
+.omc/
+CLEANUP.txt
+REPO_CONTENT.txt
+llms.txt

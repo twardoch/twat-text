@@ -3,7 +3,7 @@
 
 from html.parser import HTMLParser
 from email.utils import parsedate_to_datetime
-from datetime import timezone
+from datetime import timezone, UTC
 import hashlib
 import http.client
 import json
@@ -554,7 +554,7 @@ def retry_deadline(metadata, ended, ordinal, identity):
     elif value:
         try:
             target = parsedate_to_datetime(value)
-            target = target.replace(tzinfo=timezone.utc) if target.tzinfo is None else target
+            target = target.replace(tzinfo=UTC) if target.tzinfo is None else target
             reference = ended
             try:
                 server_date = headers.get("date", "")
@@ -562,7 +562,7 @@ def retry_deadline(metadata, ended, ordinal, identity):
                     raise ValueError("Date header is not text")
                 server = parsedate_to_datetime(server_date)
                 if server.tzinfo is None:
-                    server = server.replace(tzinfo=timezone.utc)
+                    server = server.replace(tzinfo=UTC)
                 reference = server.timestamp()
             except (ValueError, TypeError, OverflowError):
                 pass  # Optional Date cannot invalidate a valid Retry-After date.
