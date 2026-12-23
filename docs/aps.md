@@ -54,7 +54,9 @@ twat-aps-books run     --root docs/ --work work/ --output out/ \
   Verify availability, pricing and privacy before sending your corpus.
 - **Publication** checks all accepted destinations against every registered source before writing.
   Use `--overwrite` to replace existing Markdown outputs or the semantic `current.json` pointer.
-  Input aliases remain protected. Only reviewed books are published.
+  Published books, the pointer and snapshot files must be regular files with no other links.
+  APS rejects symlinks, including redirected snapshot directories, even with `--overwrite`.
+  Only reviewed books are published.
 - **Retries**: an explicit rejection is retried on a different model, up to 3 attempts. 5xx
   responses, redirects, timeouts and malformed bodies are recorded as `unknown` and never retried,
   because the request may still have been billed or executed.

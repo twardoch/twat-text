@@ -13,6 +13,7 @@ import tempfile
 import time
 from bisect import bisect_left
 from collections import Counter
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import cache, partial
@@ -732,6 +733,17 @@ def inventory_rows(db, source_views=None):
     return all_rows
 
 
+def publication_file(directory: Path, name: str, inputs: Iterable[str | Path] = (), *, overwrite: bool) -> Path:
+    """APS owns each file exclusively. Never follow a link to publish or reuse it."""
+    target = directory / name
+    if Path(name).name != name or target.is_symlink():
+        raise ValueError(f"Expected a direct, non-symlink file in {directory}: {name}")
+    check_output(target, inputs, overwrite=overwrite)
+    if target.exists() and target.stat().st_nlink > 1:
+        raise ValueError(f"APS destination has other hard links: {target}")
+    return target
+
+
 def _restore_publication(replaced: list[tuple[Path, Path | None]], staging: Path) -> list[str]:
     """Restore only absent paths; never mutate a possibly replaced owner output."""
 
@@ -741,8 +753,8 @@ def _restore_publication(replaced: list[tuple[Path, Path | None]], staging: Path
             if backup is not None:
                 # Atomic exclusive creation: an owner racing this call wins safely.
                 # Never check ownership and then replace/unlink the occupied path.
-                os.link(backup, target, follow_symlinks=False)
-            elif target.exists() or target.is_symlink():
+                os.link(backup, target)
+            elif target.exists(follow_symlinks=False):
                 failures.append(
                     f"Unaccepted output may remain at {target}; occupied path left untouched; "
                     f"no prior artifact; recovery staging retained at {staging}"
@@ -762,6 +774,7 @@ def publish(db: sqlite3.Connection, output: Path, *, overwrite: bool = False) ->
 
     with aps_quality.acceptance_snapshot(db, reserve=True) as snapshot:
         sources = set(snapshot.paths).union(path for _, path in snapshot.sources)
+        sources.update(path for _, _, path in db.execute("PRAGMA database_list") if path)
         targets = {}
         for book_id, rows in snapshot.inventory.items():
             if any(r["state"] != "done" for r in rows):
@@ -773,26 +786,27 @@ def publish(db: sqlite3.Connection, output: Path, *, overwrite: bool = False) ->
             except ValueError:
                 snapshot.check()
                 continue
-            target = check_output(output / f"{book_id}.md", sources, overwrite=overwrite)
-            if target.is_dir():
-                raise IsADirectoryError(target)
-            targets[book_id] = target
+            targets[book_id] = publication_file(output, f"{book_id}.md", sources, overwrite=overwrite)
 
         replaced = []
         output.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix=".aps-publish-", dir=output))
         preserve_recovery = False
         try:
+            # Let the output filesystem decide which names alias, even for absent files.
+            for target in targets.values():
+                (staging / target.name).touch(exist_ok=False)
             for book_id, target in targets.items():
                 with atomic_output(target, inputs=sources, overwrite=overwrite) as temporary:
+                    publication_file(output, target.name, overwrite=overwrite)
                     with temporary.open("w", encoding="utf-8") as stream:
                         stream.writelines(r["response"] for r in snapshot.inventory[book_id])
                         stream.flush()
                         os.fsync(stream.fileno())
                     backup = None
-                    if overwrite and (target.exists() or target.is_symlink()):
+                    if overwrite and target.exists():
                         backup = staging / f"{len(replaced)}.old"
-                        os.link(target, backup, follow_symlinks=False)
+                        os.link(target, backup)
                     snapshot.boundary(book_id)
                     replaced.append((target, backup))
                 snapshot.boundary(book_id)

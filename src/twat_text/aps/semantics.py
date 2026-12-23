@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Literal
 
 from twat.common.cli import error, run_cli
-from twat.common.files import atomic_output, check_output
+from twat.common.files import atomic_output
 
 from . import books as aps_books
 from . import transport as aps_transport
@@ -800,7 +800,7 @@ def render(
     sources = [source["path"] for book in dataset["books"] for source in book["sources"]]
     sources.extend(inputs)
     sources.append(work / "semantics.sqlite3")
-    pointer = check_output(work / "current.json", sources, overwrite=overwrite)
+    pointer = aps_books.publication_file(work, "current.json", sources, overwrite=overwrite)
     fingerprint = sha(encoded(dataset))
     views = {
         "semantic-map": dataset,
@@ -834,9 +834,14 @@ def render(
         },
     }
     snapshots = work / "snapshots"
+    if snapshots.is_symlink():
+        raise ValueError(f"Snapshots directory cannot be a symlink: {snapshots}")
     snapshots.mkdir(parents=True, exist_ok=True)
     hashes = {}
-    with tempfile.TemporaryDirectory(prefix=".staging-", dir=snapshots) as directory:
+    with (
+        atomic_output(pointer, inputs=sources, overwrite=overwrite) as temp,
+        tempfile.TemporaryDirectory(prefix=".staging-", dir=snapshots) as directory,
+    ):
         staging = Path(directory)
         for name, data in views.items():
             for suffix, contents in (
@@ -862,22 +867,25 @@ def render(
         (staging / "manifest.json").write_text(encoded(manifest) + "\n", encoding="utf-8")
         manifest_hash = file_sha(staging / "manifest.json")
         target = snapshots / manifest_hash
+        aps_books.publication_file(work, pointer.name, overwrite=overwrite)
+        if target.is_symlink():
+            raise ValueError(f"Snapshot directory cannot be a symlink: {target}")
         if target.exists():
             expected = {**hashes, "manifest.json": manifest_hash}
             if {p.name for p in target.iterdir()} != set(expected) or any(
-                file_sha(target / name) != digest for name, digest in expected.items()
+                file_sha(aps_books.publication_file(target, name, overwrite=True)) != digest
+                for name, digest in expected.items()
             ):
                 raise ValueError("Existing immutable snapshot failed checksum verification")
         else:
             staging.rename(target)
-    with db:
-        for name, digest in hashes.items():
-            db.execute(
-                "INSERT OR REPLACE INTO artifacts VALUES(?,?,?)",
-                (name, digest, fingerprint),
-            )
-        db.execute("UPDATE runs SET state='generated-awaiting-review'")
-    with atomic_output(pointer, inputs=sources, overwrite=overwrite) as temp:
+        with db:
+            for name, digest in hashes.items():
+                db.execute(
+                    "INSERT OR REPLACE INTO artifacts VALUES(?,?,?)",
+                    (name, digest, fingerprint),
+                )
+            db.execute("UPDATE runs SET state='generated-awaiting-review'")
         current = {"snapshot": str(target.relative_to(work)), "manifest_sha256": manifest_hash}
         temp.write_text(encoded(current) + "\n", encoding="utf-8")
     return target

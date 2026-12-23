@@ -28,7 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TWAT_TEXT_FREELLM_PATH`. Free-only pricing depends on the gateway.
 - `detect-lang` requests and validates an ISO 639-1 language code.
 - Command line switches accept `=true` or `=false` and reject other values.
-- APS publication refuses to overwrite a source file.
+- APS checks all book destinations against the sources and live database before publication.
+  It rejects linked book outputs, semantic pointers and snapshot files even with `--overwrite`.
 - The frozen APS calibration files had been reformatted, breaking their recorded checksum.
 - The test environment now installs the APS dependencies.
 

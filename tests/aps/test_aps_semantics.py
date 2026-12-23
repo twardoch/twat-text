@@ -545,6 +545,80 @@ class SemanticsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match"):
             semantics.extract_valid(result, payload)
 
+    def assert_render_refused(self, dataset: dict) -> None:
+        def files() -> dict:
+            return {
+                path: (path.lstat().st_ino, path.read_bytes() if path.is_file() else None)
+                for path in self.root.rglob("*")
+            }
+
+        before = files()
+        with self.assertRaises(ValueError):
+            semantics.render(self.db, self.work, dataset, overwrite=True)
+        self.assertEqual(files(), before)
+
+    def test_render_refuses_pointer_symlink_to_manifest(self) -> None:
+        dataset = self.build()
+        snapshot = semantics.render(self.db, self.work, dataset)
+        pointer = self.work / "current.json"
+        pointer.unlink()
+        pointer.symlink_to(snapshot / "manifest.json")
+        self.assert_render_refused(dataset)
+
+    def test_render_refuses_pointer_redirected_during_staging(self) -> None:
+        dataset = self.build()
+        snapshot = semantics.render(self.db, self.work, dataset)
+        manifest = snapshot / "manifest.json"
+        original = manifest.read_bytes()
+        pointer = self.work / "current.json"
+        markdown = semantics.markdown
+
+        def redirect(name: str, data: dict | list, dataset: dict) -> str:
+            if not pointer.is_symlink():
+                pointer.unlink()
+                pointer.symlink_to(manifest)
+            return markdown(name, data, dataset)
+
+        with patch.object(semantics, "markdown", redirect), self.assertRaises(ValueError):
+            semantics.render(self.db, self.work, dataset, overwrite=True)
+        self.assertEqual(pointer.readlink(), manifest)
+        self.assertEqual(manifest.read_bytes(), original)
+
+    def test_render_refuses_pointer_hard_link_to_manifest(self) -> None:
+        dataset = self.build()
+        snapshot = semantics.render(self.db, self.work, dataset)
+        pointer = self.work / "current.json"
+        pointer.unlink()
+        pointer.hardlink_to(snapshot / "manifest.json")
+        self.assert_render_refused(dataset)
+
+    def test_render_refuses_symlinked_pointer_before_creating_snapshot(self) -> None:
+        dataset = self.build()
+        owner = self.root / "owner.json"
+        owner.write_text("owner")
+        (self.work / "current.json").symlink_to(owner)
+        self.assert_render_refused(dataset)
+
+    def test_render_refuses_symlinked_snapshot_artifact_with_valid_checksum(self) -> None:
+        dataset = self.build()
+        snapshot = semantics.render(self.db, self.work, dataset)
+        artifact = snapshot / "toc.md"
+        artifact.symlink_to(artifact.rename(self.root / "toc.md"))
+        self.assert_render_refused(dataset)
+
+    def test_render_refuses_symlinked_snapshot_directory(self) -> None:
+        dataset = self.build()
+        snapshot = semantics.render(self.db, self.work, dataset)
+        snapshot.symlink_to(snapshot.rename(self.root / "saved"))
+        self.assert_render_refused(dataset)
+
+    def test_render_refuses_redirected_snapshots_root(self) -> None:
+        dataset = self.build()
+        outside = self.root / "outside"
+        outside.mkdir()
+        (self.work / "snapshots").symlink_to(outside)
+        self.assert_render_refused(dataset)
+
     def test_identical_rerender_reuses_verified_snapshot_without_rewriting(self):
         dataset = self.build()
         first = semantics.render(self.db, self.work, dataset)

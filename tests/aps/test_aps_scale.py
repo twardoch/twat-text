@@ -3,6 +3,7 @@
 
 import json
 import os
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -11,6 +12,8 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import patch
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from quality_fixtures import METADATA, passing, calibrate_fixture, review_fixture
@@ -25,6 +28,77 @@ def add_hold(db, identity="new-hold"):
         "INSERT INTO quality_requests(id,candidate,stage,payload,prompt,model,state,started) VALUES(?,?,?,?,?,?,?,?)",
         (identity, "fiction", "audit", "{}", "prompt", "fixture", "unknown", 0),
     )
+
+
+def prepare_pair(db: sqlite3.Connection, root: Path) -> None:
+    for name in ("first", "second"):
+        (root / name).mkdir(parents=True)
+        (root / name / "1.md").write_text(f"# {name}")
+    books.prepare(db, [root], "prompt", 3000, list, lambda t, n: [t])
+
+
+@pytest.mark.parametrize(
+    ("name", "link"),
+    [
+        ("../work/aps.sqlite3", Path.symlink_to),
+        ("../work/aps.sqlite3", Path.hardlink_to),
+        ("first.md", Path.symlink_to),
+        ("first.md", Path.hardlink_to),
+        ("owner.md", Path.symlink_to),
+    ],
+)
+def test_publication_refuses_linked_destination(tmp_path: Path, name: str, link: Callable[[Path, Path], None]) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    target = out / "second.md"
+    database = tmp_path / "work/aps.sqlite3"
+    with closing(books.connect(database.parent)) as db:
+        prepare_pair(db, tmp_path / "source")
+        if name.endswith(".md"):
+            (out / name).write_text("prior content")
+        link(target, Path(name) if link is Path.symlink_to else out / name)
+
+        def contents() -> dict[Path, tuple[int, bytes]]:
+            return {p: (p.lstat().st_ino, p.read_bytes()) for p in [database, *out.iterdir()]}
+
+        before = contents()
+        for overwrite in (False, True):
+            with pytest.raises((ValueError, FileExistsError)):
+                books.publish(db, out, overwrite=overwrite)
+            assert contents() == before
+            assert target.samefile(out / name)
+
+
+def test_publication_respects_output_filesystem_case_rules(tmp_path: Path) -> None:
+    roots = [tmp_path / "one", tmp_path / "two"]
+    for root, name in zip(roots, ("Manual", "manual"), strict=True):
+        (root / name).mkdir(parents=True)
+        (root / name / "1.md").write_text(f"# {name}")
+    out = tmp_path / "out"
+    with closing(books.connect(tmp_path / "work")) as db:
+        books.prepare(db, roots, "prompt", 3000, list, lambda t, n: [t])
+        if (roots[0] / "manual").exists():
+            with pytest.raises(FileExistsError):
+                books.publish(db, out, overwrite=True)
+            assert not list(out.iterdir())
+        else:
+            assert books.publish(db, out, overwrite=True) == ["Manual", "manual"]
+
+
+def test_publication_refuses_escaping_book_id(tmp_path: Path) -> None:
+    with closing(books.connect(tmp_path / "work")) as db:
+        prepare_pair(db, tmp_path / "source")
+        with db:
+            db.execute("UPDATE books SET id='../outside' WHERE id='second'")
+            db.execute("UPDATE chunks SET book='../outside' WHERE book='second'")
+            db.execute(
+                """UPDATE preparation SET value=replace(value, '"second"', '"../outside"') WHERE key='inventory'"""
+            )
+        out = tmp_path / "out"
+        with pytest.raises(ValueError):
+            books.publish(db, out, overwrite=True)
+        assert not out.exists()
+        assert not (tmp_path / "outside.md").exists()
 
 
 class ScaleTests(unittest.TestCase):
@@ -107,12 +181,9 @@ class ScaleTests(unittest.TestCase):
 
     def test_publication_preflights_all_destinations_and_other_books_sources(self) -> None:
         root = self.root / "protected"
-        for name in ("first", "second"):
-            (root / name).mkdir(parents=True)
-            (root / name / "1.md").write_text(f"# {name}")
         db = books.connect(self.root / "protected-work")
         self.addCleanup(db.close)
-        books.prepare(db, [root], "prompt", 3000, list, lambda t, n: [t])
+        prepare_pair(db, root)
         self.out.mkdir()
         target = self.out / "second.md"
         target.write_text("hand-edited")
@@ -149,6 +220,21 @@ class ScaleTests(unittest.TestCase):
         self.assertTrue(inserted)
         with self.assertRaisesRegex(ValueError, "Unreconciled"):
             books.publish(self.db, self.out)
+
+    def test_publication_refuses_symlink_inserted_after_preflight(self) -> None:
+        owner = self.root / "owner.md"
+        owner.write_text("owner")
+        target = self.out / "book.md"
+        mkdtemp = tempfile.mkdtemp
+
+        def redirect(**kwargs: str | Path) -> str:
+            target.symlink_to(owner)
+            return mkdtemp(**kwargs)
+
+        with patch.object(tempfile, "mkdtemp", redirect), self.assertRaises(ValueError):
+            books.publish(self.db, self.out, overwrite=True)
+        self.assertEqual(target.readlink(), owner)
+        self.assertEqual(owner.read_text(), "owner")
 
     def test_publication_reserves_writer_lock_through_replace_and_next_operation_is_fresh(
         self,
@@ -640,8 +726,8 @@ class PublicationRecoveryTests(unittest.TestCase):
         original_exists = Path.exists
         replaced = []
 
-        def exists(path):
-            result = original_exists(path)
+        def exists(path: Path, *, follow_symlinks: bool = True) -> bool:
+            result = original_exists(path, follow_symlinks=follow_symlinks)
             if path == target and not replaced:
                 owner = self.root / "owner.next"
                 owner.write_text("Concurrent owner artifact.")
