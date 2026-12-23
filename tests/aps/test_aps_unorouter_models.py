@@ -300,7 +300,7 @@ class ModelTests(unittest.TestCase):
         calls = []
         original = direct.dispatch
 
-        def local(db, payload, route, prompt, policy):
+        def local(db, payload, route, prompt, policy, *, key_fn):
             def send(text, model, wire_prompt, base, key):
                 self.assertEqual(model, direct.exact_model(route))
                 calls.append((route, payload))
@@ -336,11 +336,11 @@ class ModelTests(unittest.TestCase):
                 prompt,
                 policy,
                 observe_fn=lambda key: model_observation(key, route),
-                key_fn=lambda: KEY,
+                key_fn=key_fn,
                 send=send,
             )
 
-        with patch.object(direct, "dispatch", side_effect=local):
+        with patch.object(direct, "credentials", return_value=KEY), patch.object(direct, "dispatch", side_effect=local):
             for route in routes:
                 result = q.live_calibration(f.db, route, request_limit=100)
                 self.assertTrue(result["complete"])

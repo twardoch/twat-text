@@ -1,10 +1,15 @@
 # this_file: tests/test_cli.py
-"""CLI tests for twat-text Fire entry points."""
+"""CLI tests for twat-text entry points."""
 
 from __future__ import annotations
 
 import subprocess
 import sys
+from unittest.mock import patch
+
+import pytest
+
+from twat_text import __main__ as cli
 
 
 def _run(*args: str) -> subprocess.CompletedProcess:
@@ -15,14 +20,11 @@ def _run(*args: str) -> subprocess.CompletedProcess:
     )
 
 
-def test_help_exits_zero():
-    """twat-text --help should exit 0 and print help text."""
-    result = _run("--help")
+@pytest.mark.parametrize("args", [(), ("tokenize",), ("clean",), ("markdown",), ("summarize",), ("detect-lang",)])
+def test_help_exits_zero(args: tuple[str, ...]) -> None:
+    result = _run(*args, "--help")
     assert result.returncode == 0, result.stderr
-    # Fire prints help to stderr; accept either stdout or stderr
-    help_text = result.stdout + result.stderr
-    assert help_text, "Expected help text on stdout or stderr"
-    assert "twat-text" in help_text or "COMMAND" in help_text
+    assert "twat-text" in result.stdout + result.stderr
 
 
 def test_version_subcommand():
@@ -35,46 +37,43 @@ def test_version_subcommand():
     assert len(parts) >= 2, f"Unexpected version format: {out!r}"
 
 
-def test_tokenize_help():
-    """twat-text tokenize --help should exit 0."""
-    result = _run("tokenize", "--help")
+@pytest.mark.parametrize(
+    ("args", "output"),
+    [
+        (["clean", "2024_01"], "2024_01"),
+        (["clean", "  hello   world  "], "hello world"),
+        (["tokenize", "Hello world"], "3"),
+        (["markdown", "**bold** text", "--source=markdown", "--target=plain"], "bold text"),
+    ],
+)
+def test_text_commands(args: list[str], output: str) -> None:
+    result = _run(*args)
     assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == output
 
 
-def test_clean_help():
-    """twat-text clean --help should exit 0."""
-    result = _run("clean", "--help")
-    assert result.returncode == 0, result.stderr
+def test_summarize_validates_before_calling_llm() -> None:
+    with patch("twat_text.twat_text._twat_llm") as llm:
+        llm.return_value.summarize_text.return_value = "summary"
+        with patch("sys.argv", ["twat-text-summarize", "hello", "--unknown"]):
+            with pytest.raises(SystemExit) as exc:
+                cli.cmd_summarize()
+            assert exc.value.code == 2
+        with patch("sys.argv", ["twat-text", "summarize", "hello", "--help"]):
+            cli.main()
+        llm.assert_not_called()
 
 
-def test_markdown_help():
-    """twat-text markdown --help should exit 0."""
-    result = _run("markdown", "--help")
-    assert result.returncode == 0, result.stderr
-
-
-def test_summarize_help():
-    """twat-text summarize --help should exit 0."""
-    result = _run("summarize", "--help")
-    assert result.returncode == 0, result.stderr
-
-
-def test_tokenize_basic():
-    """twat-text tokenize should return an integer count."""
-    result = _run("tokenize", "Hello world")
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip().isdigit(), f"Expected integer, got: {result.stdout!r}"
-
-
-def test_clean_basic():
-    """twat-text clean should return cleaned text."""
-    result = _run("clean", "  hello   world  ")
-    assert result.returncode == 0, result.stderr
-    assert "hello" in result.stdout
-
-
-def test_markdown_basic():
-    """twat-text markdown should convert markdown to plain text."""
-    result = _run("markdown", "**bold** text", "--source=markdown", "--target=plain")
-    assert result.returncode == 0, result.stderr
-    assert "bold" in result.stdout or result.stdout.strip()
+def test_detect_lang_requests_and_checks_iso_code(capsys: pytest.CaptureFixture[str]) -> None:
+    with patch("twat_text.twat_text._twat_llm") as llm, patch("sys.argv", ["twat-text-detect-lang", "Bonjour"]):
+        summarize = llm.return_value.summarize_text
+        summarize.side_effect = [" FR\n", "zz", "French"]
+        cli.cmd_detect_lang()
+        assert capsys.readouterr().out == "fr\n"
+        assert summarize.call_args.args == ("Bonjour",)
+        assert "ISO 639-1" in summarize.call_args.kwargs["instruction"]
+        for _ in range(2):
+            with pytest.raises(SystemExit) as exc:
+                cli.cmd_detect_lang()
+            assert exc.value.code == 1
+            assert "ISO 639-1" in capsys.readouterr().err

@@ -1,7 +1,6 @@
 # this_file: src/twat_text/aps/books.py
 """Durable APS jobs. Prepare is offline; run sends source text to selected providers."""
 
-import argparse
 import hashlib
 import importlib.metadata
 import json
@@ -16,18 +15,23 @@ from bisect import bisect_left
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from types import MappingProxyType
+from typing import TYPE_CHECKING, Literal
 
-from twat_text._argv import switch_values
+from twat.common.cli import error, run_cli
+from twat.common.files import atomic_output, check_output
+
+if TYPE_CHECKING:
+    from markdown_it import MarkdownIt
 
 from . import transport as aps_transport
 from ._extra import require
 
 
 @cache
-def _markdown():
+def _markdown() -> "MarkdownIt":
     """CommonMark parser with tables, built on first use."""
     return require("markdown_it").MarkdownIt("commonmark").enable("table")
 
@@ -567,6 +571,8 @@ def run(db, models, prompt, workers=2, max_attempts=3, complete=infer, poe_evide
         ).fetchall()
         if not rows:
             break
+        if complete is infer:
+            complete = partial(aps_transport.request, gateway=aps_transport.settings())
         with ThreadPoolExecutor(max_workers=workers) as pool:
             jobs = []
             for index, row in enumerate(rows):
@@ -726,9 +732,8 @@ def inventory_rows(db, source_views=None):
     return all_rows
 
 
-def _restore_publication(replaced, staging):
+def _restore_publication(replaced: list[tuple[Path, Path | None]], staging: Path) -> list[str]:
     """Restore only absent paths; never mutate a possibly replaced owner output."""
-    import os
 
     failures = []
     for target, backup in reversed(replaced):
@@ -751,163 +756,127 @@ def _restore_publication(replaced, staging):
     return failures
 
 
-def _refuse_source(target, sources):
-    """Never publish over a source file, whatever name reaches it."""
-    if target.exists() and any(s and os.path.exists(s) and os.path.samefile(target, s) for s in sources):
-        raise ValueError(f"Refusing to overwrite a source file: {target}")
-
-
-def publish(db, output):
-    import os
-
+def publish(db: sqlite3.Connection, output: Path, *, overwrite: bool = False) -> list[str]:
+    """Preflight every accepted book before publishing any of them."""
     from . import quality as aps_quality
 
-    published, replaced = [], []
     with aps_quality.acceptance_snapshot(db, reserve=True) as snapshot:
+        sources = set(snapshot.paths).union(path for _, path in snapshot.sources)
+        targets = {}
+        for book_id, rows in snapshot.inventory.items():
+            if any(r["state"] != "done" for r in rows):
+                continue
+            try:
+                for row in rows:
+                    if not row.get("protected", not row["original"].strip()):
+                        aps_quality.verify_selection(db, row, snapshot)
+            except ValueError:
+                snapshot.check()
+                continue
+            target = check_output(output / f"{book_id}.md", sources, overwrite=overwrite)
+            if target.is_dir():
+                raise IsADirectoryError(target)
+            targets[book_id] = target
+
+        replaced = []
         output.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix=".aps-publish-", dir=output))
         preserve_recovery = False
         try:
-            try:
-                for book_id, rows in snapshot.inventory.items():
-                    if any(r["state"] != "done" for r in rows):
-                        continue
-                    reviewed = True
-                    for row in rows:
-                        if row.get("protected", not row["original"].strip()):
-                            if row["response"] != row["original"]:
-                                reviewed = False
-                                break
-                            continue
-                        try:
-                            aps_quality.verify_selection(db, row, snapshot)
-                        except ValueError:
-                            snapshot.check()
-                            reviewed = False
-                            break
-                    if not reviewed:
-                        continue
-                    target = output / (book_id + ".md")
-                    _refuse_source(target, (row["source"] for row in rows))
-                    temporary = staging / (str(len(replaced)) + ".new")
-                    assembled = "".join(r["response"] for r in rows)
+            for book_id, target in targets.items():
+                with atomic_output(target, inputs=sources, overwrite=overwrite) as temporary:
                     with temporary.open("w", encoding="utf-8") as stream:
-                        stream.write(assembled)
+                        stream.writelines(r["response"] for r in snapshot.inventory[book_id])
                         stream.flush()
                         os.fsync(stream.fileno())
                     backup = None
-                    if target.exists() or target.is_symlink():
-                        backup = staging / (str(len(replaced)) + ".old")
+                    if overwrite and (target.exists() or target.is_symlink()):
+                        backup = staging / f"{len(replaced)}.old"
                         os.link(target, backup, follow_symlinks=False)
                     snapshot.boundary(book_id)
                     replaced.append((target, backup))
-                    temporary.replace(target)
-                    snapshot.boundary(book_id)
-                    published.append(book_id)
-                snapshot.finish()
-            except BaseException as original_error:
-                failures = _restore_publication(replaced, staging)
-                if failures:
-                    preserve_recovery = True
-                    error = RuntimeError(f"Publication rollback incomplete; recovery files retained at {staging}")
-                    # BaseException.add_note is Python 3.11+; set __notes__ directly on 3.10.
-                    error.__notes__ = [*getattr(error, "__notes__", []), *failures]
-                    raise error from original_error
-                raise
+                snapshot.boundary(book_id)
+            snapshot.finish()
+        except BaseException as original_error:
+            failures = _restore_publication(replaced, staging)
+            if failures:
+                preserve_recovery = True
+                error = RuntimeError(f"Publication rollback incomplete; recovery files retained at {staging}")
+                for failure in failures:
+                    error.add_note(failure)
+                raise error from original_error
+            raise
         finally:
             if not preserve_recovery:
                 shutil.rmtree(staging)
-    return published
+    return list(targets)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["prepare", "run", "status", "reconcile-poe"])
-    parser.add_argument("--root", action="append", type=Path)
-    parser.add_argument("--work", type=Path, default=BASE / "ebook-python-aps-work")
-    parser.add_argument("--output", type=Path, default=BASE / "ebook-python-aps")
-    parser.add_argument("--models", nargs="+", default=[])
-    parser.add_argument("--poe-evidence", type=Path)
-    parser.add_argument("--poe-reconciliation", type=Path)
-    parser.add_argument("--tokens", type=int, default=1500)
-    parser.add_argument("--workers", type=int, default=2)
-    parser.add_argument("--verbose", action="store_true")
-    args = parser.parse_args(switch_values(parser, ["--verbose"]))
-    if args.command in ("prepare", "run") and not args.root:
-        parser.error(f"{args.command} requires at least one --root INPUT_DIRECTORY")
-    if args.tokens < 1 or args.tokens > 3000 or args.workers < 1:
-        parser.error("tokens must be 1..3000; workers must be positive")
+def _cli(
+    command: Literal["prepare", "run", "status", "reconcile-poe"],
+    *,
+    root: list[Path] | None = None,
+    work: Path = BASE / "ebook-python-aps-work",
+    output: Path = BASE / "ebook-python-aps",
+    models: list[str] | None = None,
+    poe_evidence: Path | None = None,
+    poe_reconciliation: Path | None = None,
+    tokens: int = 1500,
+    workers: int = 2,
+    verbose: bool = False,
+    overwrite: bool = False,
+) -> None:
+    """Prepare, run, status or reconcile-poe. Separate roots and model routes with commas."""
+    if command in ("prepare", "run") and not root:
+        error(f"{command} requires at least one --root INPUT_DIRECTORY", 2)
+    if not 1 <= tokens <= 3000 or workers < 1:
+        error("tokens must be 1..3000; workers must be positive", 2)
     import fcntl
 
-    args.work.mkdir(parents=True, exist_ok=True)
-    with (args.work / "process.lock").open("w") as lock:
+    work.mkdir(parents=True, exist_ok=True)
+    with (work / "process.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        db = connect(args.work)
-        prompt = Path(__file__).with_name("aps-prompt.txt").read_text()
-        if args.verbose:
+        db = connect(work)
+        if verbose:
             import sys
 
-            print(
-                f"Work database: {args.work / 'aps.sqlite3'}; command: {args.command}",
-                file=sys.stderr,
-            )
-        if args.command == "reconcile-poe":
-            if not args.poe_reconciliation:
-                parser.error("reconcile-poe requires --poe-reconciliation JSON_FILE")
-            reconcile_poe(db, json.loads(args.poe_reconciliation.read_text()))
-        elif args.command == "prepare":
+            print(f"Work database: {work / 'aps.sqlite3'}; command: {command}", file=sys.stderr)
+        if command == "reconcile-poe":
+            if not poe_reconciliation:
+                error("reconcile-poe requires --poe-reconciliation JSON_FILE", 2)
+            reconcile_poe(db, json.loads(poe_reconciliation.read_text()))
+        elif command in ("prepare", "run"):
+            prompt = Path(__file__).with_name("aps-prompt.txt").read_text()
             encode_text = require("cerebrate_file.tokenizer").encode_text
-            TextSplitter = require("semantic_text_splitter").TextSplitter  # noqa: N806
-            logger = require("loguru").logger
+            splitter = require("semantic_text_splitter").TextSplitter
+            require("loguru").logger.disable("cerebrate_file")
 
-            logger.disable("cerebrate_file")
+            def token_splitter(text: str, limit: int) -> list[str]:
+                return splitter.from_callback(lambda value: len(encode_text(value)), limit, trim=False).chunks(text)
 
-            def token_splitter(text, limit):
-                return TextSplitter.from_callback(lambda value: len(encode_text(value)), limit, trim=False).chunks(text)
-
-            prepare(
-                db,
-                args.root,
-                prompt,
-                args.tokens,
-                encode_text,
-                token_splitter,
-            )
-        elif args.command == "run":
-            # Require prepare again to reject stale inputs and prompt before resuming.
-            encode_text = require("cerebrate_file.tokenizer").encode_text
-            TextSplitter = require("semantic_text_splitter").TextSplitter  # noqa: N806
-            logger = require("loguru").logger
-
-            logger.disable("cerebrate_file")
-
-            def token_splitter(text, limit):
-                return TextSplitter.from_callback(lambda value: len(encode_text(value)), limit, trim=False).chunks(text)
-
-            prepare(
-                db,
-                args.root,
-                prompt,
-                args.tokens,
-                encode_text,
-                token_splitter,
-            )
-            evidence = json.loads(args.poe_evidence.read_text()) if args.poe_evidence else None
-            run(db, args.models, prompt, args.workers, poe_evidence=evidence)
-            published = publish(db, args.output)
+            # Recheck sources and prompt before resuming.
+            prepare(db, root, prompt, tokens, encode_text, token_splitter)
+        if command == "run":
+            evidence = json.loads(poe_evidence.read_text()) if poe_evidence else None
+            run(db, models or [], prompt, workers, poe_evidence=evidence)
+            published = publish(db, output, overwrite=overwrite)
         print(json.dumps(dict(db.execute("SELECT state,COUNT(*) FROM chunks GROUP BY state").fetchall())))
         holds = poe_holds(db)
         if holds:
             print(json.dumps({"poe_reconciliation_hold": [dict(row) for row in holds]}))
-            if args.command in ("run", "reconcile-poe"):
+            if command in ("run", "reconcile-poe"):
                 raise SystemExit("Poe reconciliation hold: actual zero-point usage required")
-        if args.command == "run" and db.execute("SELECT COUNT(*) FROM chunks WHERE state!='done'").fetchone()[0]:
+        if command == "run" and db.execute("SELECT COUNT(*) FROM chunks WHERE state!='done'").fetchone()[0]:
             raise SystemExit("Incomplete chunks remain; inspect SQLite attempts before resuming")
 
-        if args.command == "run" and len(published) != db.execute("SELECT count(*) FROM books").fetchone()[0]:
+        if command == "run" and len(published) != db.execute("SELECT count(*) FROM books").fetchone()[0]:
             raise SystemExit(
                 "Semantic review remains incomplete; mechanically done chunks are not publication acceptance"
             )
+
+
+def main() -> None:
+    run_cli(_cli, name="twat-aps-books")
 
 
 if __name__ == "__main__":

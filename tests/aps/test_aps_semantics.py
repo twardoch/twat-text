@@ -345,19 +345,16 @@ class SemanticsTests(unittest.TestCase):
         target = semantics.render(self.db, self.work, dataset)
         previous = {path.name: path.read_bytes() for path in target.iterdir()}
         pointer = (self.work / "current.json").read_bytes()
-        original_write = semantics.write
-        calls = 0
+        write = Path.write_text
 
-        def failing_write(path, value):
-            nonlocal calls
-            calls += 1
-            if calls == 2:
+        def fail_second_view(path, value, **kwargs):
+            if path.name == "semantic-map.md":
                 raise OSError("simulated disk failure")
-            original_write(path, value + "changed renderer output")
+            return write(path, value + "changed renderer output", **kwargs)
 
-        with patch.object(semantics, "write", failing_write):
-            with self.assertRaises(OSError):
-                semantics.render(self.db, self.work, dataset)
+        with patch.object(Path, "write_text", fail_second_view):
+            with self.assertRaisesRegex(OSError, "simulated disk failure"):
+                semantics.render(self.db, self.work, dataset, overwrite=True)
         self.assertEqual((self.work / "current.json").read_bytes(), pointer)
         self.assertEqual({path.name: path.read_bytes() for path in target.iterdir()}, previous)
 
@@ -365,13 +362,15 @@ class SemanticsTests(unittest.TestCase):
         dataset = self.build()
         first = semantics.render(self.db, self.work, dataset)
         first_manifest = (first / "manifest.json").read_bytes()
+        with self.assertRaises(FileExistsError):
+            semantics.render(self.db, self.work, dataset)
         original = semantics.markdown
         with patch.object(
             semantics,
             "markdown",
             lambda *args: original(*args) + "\nRenderer revision.\n",
         ):
-            second = semantics.render(self.db, self.work, dataset)
+            second = semantics.render(self.db, self.work, dataset, overwrite=True)
         self.assertNotEqual(first, second)
         self.assertEqual((first / "manifest.json").read_bytes(), first_manifest)
         self.assertEqual(
@@ -550,14 +549,14 @@ class SemanticsTests(unittest.TestCase):
         dataset = self.build()
         first = semantics.render(self.db, self.work, dataset)
         timestamps = {path.name: path.stat().st_mtime_ns for path in first.iterdir()}
-        second = semantics.render(self.db, self.work, dataset)
+        second = semantics.render(self.db, self.work, dataset, overwrite=True)
         self.assertEqual(first, second)
         self.assertEqual({path.name: path.stat().st_mtime_ns for path in first.iterdir()}, timestamps)
         self.assertEqual(list((self.work / "snapshots").glob(".staging-*")), [])
         (first / "toc.md").write_text("external corruption")
         pointer = (self.work / "current.json").read_bytes()
         with self.assertRaisesRegex(ValueError, "immutable snapshot"):
-            semantics.render(self.db, self.work, dataset)
+            semantics.render(self.db, self.work, dataset, overwrite=True)
         self.assertEqual((self.work / "current.json").read_bytes(), pointer)
         self.assertEqual((first / "toc.md").read_text(), "external corruption")
 

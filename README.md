@@ -48,24 +48,33 @@ These functions import `twat_llm` only when called, so deterministic utilities s
 ## CLI
 
 ```bash
-twat-text clean "  Hello   world  "
-twat-text chunk "long text..." --max-chars 500 --overlap 50
-twat-text convert "<p>Hello</p>" --source html --target plain
+twat-text clean "  Hello   world  " --lowercase=false
+twat-text tokenize "Hello world" --chars-per-token 3
+twat-text markdown "<p>Hello</p>" --source html --target plain
+# With twat-text[llm] and a configured provider
 twat-text summarize "long text..."
-twat-text rewrite "draft text" --instruction "Make it concise"
+twat-text detect-lang "Bonjour"
 ```
 
-Through the host plugin dispatcher, the same package is available as `twat text ...` once installed.
+Use full option names. `--help` shows usage without executing the command.
+The host also accepts these commands as `twat text ...` and adds `chunk`, `convert` and `rewrite`.
 
 ## Proposition segmentation (APS)
 
-`twat_text.aps` rewrites long Markdown corpora into atomic, self-contained propositions through free
-LLM routes, with durable SQLite state, fingerprinted runs and no silent retries.
+`twat_text.aps` rewrites Markdown books into self-contained propositions and records progress in SQLite.
+Put each book in its own subdirectory of `docs/`. Preparation works offline. Generation requires
+the owner's private `freellm.py` script. Neither `aps` nor `all` installs it from PyPI.
+Ask the owner for the script and set `TWAT_TEXT_FREELLM_PATH` to
+its directory. Its `setting("FREELLMAPI_API_KEY", "FREE_LLMAPI_API_KEY")` must return a key
+and `base_url()` an HTTP(S) gateway URL. Direct live review also needs `UNOROUTER_API_KEY`.
+APS trusts the gateway to enforce free routing and does no price check.
+Confirm both routes are available and free before sending text.
 
 ```bash
-pip install "twat-text[aps]"
+pip install "twat-text[aps]" openai fire python-dotenv
 twat-aps-books prepare --root docs/ --work work/ --output out/
-twat-aps-books run --root docs/ --work work/ --output out/ --models freellm:unorouter:glm-5.3-flash:free
+twat-aps-books run --root docs/ --work work/ --output out/ \
+  --models freellm:unorouter:solar-pro4:free,freellm:unorouter:step-5-preview:free
 ```
 
 See [docs/aps.md](docs/aps.md) for the quality audit and semantic hierarchy commands.

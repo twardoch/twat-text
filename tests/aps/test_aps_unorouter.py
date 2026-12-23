@@ -530,6 +530,17 @@ class DirectTests(unittest.TestCase):
         candidate = q.register(f.db, f.row)
         return f, candidate, q.payloads(f.row, candidate)[0]
 
+    def test_missing_bridge_leaves_live_quality_unclaimed(self) -> None:
+        f, _, _ = self.recovery_fixture()
+        budget = [1]
+        with patch.dict(sys.modules, {"freellm": None}):
+            with self.assertRaisesRegex(ValueError, "TWAT_TEXT_FREELLM_PATH"):
+                q.review(f.db, [direct.ROUTE], "prompt", complete=q.live_completions(f.db), budget=budget)
+            with self.assertRaisesRegex(ValueError, "TWAT_TEXT_FREELLM_PATH"):
+                q.live_calibration(f.db, direct.ROUTE, budget=budget)
+        self.assertEqual(budget, [1])
+        self.assertEqual(f.db.execute("SELECT COUNT(*) FROM quality_requests").fetchone()[0], 0)
+
     def completion_for(self, f, calls):
         def complete(payload, route, prompt):
             def send(*args):
@@ -618,7 +629,7 @@ class DirectTests(unittest.TestCase):
         path.write_text(json.dumps(current_contract))
         observed = []
 
-        def no_model_call(*args):
+        def no_model_call(*args, **kwargs):
             observed.append(1)
             raise direct.PreSubmissionError("test precheck stops before inference")
 
@@ -630,7 +641,10 @@ class DirectTests(unittest.TestCase):
             self.assertIsNone(q.calibrated(f.db, direct.ROUTE))
             with self.assertRaisesRegex(ValueError, "policy changed"):
                 q.verify_selection(f.db, f.current())
-            with patch.object(direct, "dispatch", side_effect=no_model_call):
+            with (
+                patch.object(direct, "credentials", return_value=KEY),
+                patch.object(direct, "dispatch", side_effect=no_model_call),
+            ):
                 result = q.live_calibration(f.db, direct.ROUTE, request_limit=1)
             self.assertEqual(result["reason"], "PreSubmissionError")
             self.assertEqual(observed, [1])
@@ -982,7 +996,7 @@ class DirectTests(unittest.TestCase):
 
         original = direct.dispatch
 
-        def local(db, payload, route, prompt, policy):
+        def local(db, payload, route, prompt, policy, *, key_fn):
             return original(
                 db,
                 payload,
@@ -990,11 +1004,11 @@ class DirectTests(unittest.TestCase):
                 prompt,
                 policy,
                 observe_fn=observation,
-                key_fn=lambda: KEY,
+                key_fn=key_fn,
                 send=send,
             )
 
-        with patch.object(direct, "dispatch", side_effect=local):
+        with patch.object(direct, "credentials", return_value=KEY), patch.object(direct, "dispatch", side_effect=local):
             self.assertEqual(
                 q.live_calibration(f.db, direct.ROUTE, request_limit=1)["reason"],
                 "request-budget",

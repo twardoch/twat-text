@@ -2,6 +2,7 @@
 """Rejected completion evidence survives validation, retries and interruptions."""
 
 import json
+from contextlib import closing
 from pathlib import Path
 import sys
 import tempfile
@@ -31,6 +32,20 @@ class ResponseEvidenceTests(unittest.TestCase):
         (source / "1.md").write_text(original)
         books.prepare(db, [self.root / "source"], "prompt", 3000, list, lambda text, limit: [text])
         return db
+
+    def test_missing_bridge_leaves_chunk_unclaimed(self) -> None:
+        with patch.dict(sys.modules, {"freellm": None}), closing(self.book_db()) as db:
+            with self.assertRaisesRegex(ValueError, "TWAT_TEXT_FREELLM_PATH"):
+                books.run(db, ["a", "b"], "prompt")
+            self.assertEqual(tuple(db.execute("SELECT state, attempts FROM chunks").fetchone()), ("pending", 0))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM attempts").fetchone()[0], 0)
+
+    def test_invalid_bridge_leaves_synthesis_unclaimed(self) -> None:
+        with patch.dict(sys.modules, {"freellm": object()}), closing(semantics.connect(self.root)) as db:
+            with self.assertRaisesRegex(ValueError, "TWAT_TEXT_FREELLM_PATH"):
+                semantics.job(db, "extract", {}, "prompt", ["a", "b"], Mock(), semantics.infer)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM attempts").fetchone()[0], 0)
 
     def test_rejected_raw_and_controlled_reason_survive_reopen_and_never_publish(self):
         cases = [

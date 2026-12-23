@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Use the twat 3 launcher throughout. Numeric-looking strings stay intact. Help never runs a
+  command. Unknown, abbreviated and repeated options fail before dispatch. Use full option
+  names, `--lowercase=false` for a false switch, and `-h` or `--help` for help.
+- Pass multiple APS roots or models as one comma-separated `--root` or `--models` value.
+- APS requires `--overwrite` to replace published books or the semantic `current.json` pointer.
+  All accepted book destinations are checked against every registered source before publication.
 - Require Python 3.12 or later.
 - `markdown-it-py` is imported only when APS processing needs it, so every `--help` works without the `aps` extra.
 - A missing optional dependency now raises an error naming the extra.
@@ -18,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- APS checks the private FreeLLM bridge before claiming work. Configure its directory with
+  `TWAT_TEXT_FREELLM_PATH`. Free-only pricing depends on the gateway.
+- `detect-lang` requests and validates an ISO 639-1 language code.
 - Command line switches accept `=true` or `=false` and reject other values.
 - APS publication refuses to overwrite a source file.
 - The frozen APS calibration files had been reformatted, breaking their recorded checksum.

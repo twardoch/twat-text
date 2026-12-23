@@ -40,8 +40,7 @@ classifiers = [
 # -------------------
 # External packages required for the project to function
 dependencies = [
-  "twat>=1.8.1", # Main twat package
-  "fire>=0.6.0", # Fire CLI framework
+  "twat>=3.0.0",
 ]
 
 # Project Authors

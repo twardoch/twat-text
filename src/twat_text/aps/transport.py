@@ -6,12 +6,12 @@ import hashlib
 import importlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import time
-from urllib.parse import urlsplit
+from types import ModuleType
+from urllib.parse import SplitResult, urlsplit
 
 DEADLINE = 300
 DIAGNOSTIC_BYTES = 64 * 1024
@@ -30,20 +30,35 @@ class Completion(str):
         return result
 
 
-def settings():
+def bridge_key(*names: str) -> tuple[ModuleType, str]:
     """Reuse the installed bridge's env-file, credential and desktop-port discovery."""
-    directory = os.environ.get("TWAT_TEXT_FREELLM_PATH") or str(Path.home() / "Developer/llm2/2611/askpoe2")
-    sys.path.insert(0, directory)
+    directory = os.environ.get("TWAT_TEXT_FREELLM_PATH")
+    if directory:
+        sys.path.insert(0, directory)
     try:
         freellm = importlib.import_module("freellm")
-        key = freellm.setting("FREELLMAPI_API_KEY", "FREE_LLMAPI_API_KEY")
-        if not key:
-            raise ValueError("Set FREELLMAPI_API_KEY before generation")
-        return freellm.base_url(), key
-    except ImportError:
-        raise ValueError("Use the documented Python runtime containing the FreeLLM dependencies") from None
+        key = freellm.setting(*names)
+    except (ImportError, AttributeError, TypeError):
+        raise ValueError(
+            "Set TWAT_TEXT_FREELLM_PATH to the directory containing the private freellm.py "
+            "with setting() and base_url(), and install openai, fire and python-dotenv in this environment"
+        ) from None
     finally:
-        sys.path.remove(directory)
+        if directory:
+            sys.path.remove(directory)
+    if not isinstance(key, str) or not key.strip():
+        raise ValueError(f"Set {names[0]} before generation")
+    return freellm, key
+
+
+def settings() -> tuple[str, str]:
+    freellm, key = bridge_key("FREELLMAPI_API_KEY", "FREE_LLMAPI_API_KEY")
+    try:
+        url = freellm.base_url()
+    except (AttributeError, TypeError):
+        raise ValueError("TWAT_TEXT_FREELLM_PATH must provide freellm.py with base_url()") from None
+    _endpoint(url)
+    return url, key
 
 
 def require_free_route(route):
@@ -74,10 +89,10 @@ def require_free_route(route):
     return model
 
 
-def request(text, route, prompt, timeout=DEADLINE):
+def request(text, route, prompt, timeout=DEADLINE, *, gateway: tuple[str, str] | None = None):
     """Return raw completion text; 5xx, deadline and malformed envelopes are unknown."""
     model = require_free_route(route)
-    url, key = settings()
+    url, key = gateway or settings()
     return raw_request(text, model, prompt, url, key, timeout)
 
 
@@ -258,11 +273,17 @@ def checked_completion(content, metadata):
     return Completion(content, metadata)
 
 
+def _endpoint(base: str) -> SplitResult:
+    if isinstance(base, str) and not re.search(r"\s", base):
+        url = urlsplit(base.rstrip("/") + "/chat/completions")
+        if url.scheme in ("http", "https") and url.hostname and not url.username and not url.password and url.port != 0:
+            return url
+    raise ValueError("Invalid FreeLLM endpoint: base_url() must return an HTTP(S) URL")
+
+
 def post(payload):
     """Send exactly one HTTP request; http.client has no retry or redirect handling."""
-    url = urlsplit(payload["url"].rstrip("/") + "/chat/completions")
-    if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password:
-        raise ValueError("Invalid FreeLLM endpoint")
+    url = _endpoint(payload["url"])
     connection_type = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
     connection = connection_type(url.hostname, url.port, timeout=DEADLINE)
     try:
@@ -290,9 +311,15 @@ def post(payload):
         connection.close()
 
 
-if __name__ == "__main__":
+def _worker() -> None:
     try:
         print(json.dumps(post(json.load(sys.stdin))))
     except Exception:
         # Never expose credentials, source, or provider error bodies on stderr.
         sys.exit(1)
+
+
+if __name__ == "__main__":
+    from twat.common.cli import run_cli
+
+    run_cli(_worker, name="python -m twat_text.aps.transport")

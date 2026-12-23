@@ -1,76 +1,60 @@
 # this_file: src/twat_text/__main__.py
-"""Fire CLI entry point for twat-text."""
+"""CLI entry point for twat-text."""
 
 from __future__ import annotations
 
-import fire
+from typing import Literal
+
+from twat.common.cli import run_cli
+
+from twat_text import __version__, clean_text, convert_text, estimate_tokens, summarize
+
+# ISO 639-1 assignments from iso-codes, iso_639-2.json (alpha_2).
+ISO_639_1 = frozenset(
+    """
+aa ab ae af ak am an ar as av ay az ba be bg bi bm bn bo br bs ca ce ch co cr cs cu cv cy da de dv dz ee el en
+eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ie ig ii ik io is it iu ja
+jv ka kg ki kj kk kl km kn ko kr ks ku kv kw ky la lb lg li ln lo lt lu lv mg mh mi mk ml mn mr ms mt my na nb
+nd ne ng nl nn no nr nv ny oc oj om or os pa pi pl ps pt qu rm rn ro ru rw sa sc sd se sg si sk sl sm sn so sq
+sr ss st su sv sw ta te tg th ti tk tl tn to tr ts tt tw ty ug uk ur uz ve vi vo wa wo xh yi yo za zh zu
+""".split()
+)
 
 
 def _version() -> str:
     """Print the installed twat-text version."""
-    from twat_text.__version__ import __version__
-
     return __version__
-
-
-def _tokenize(text: str, *, chars_per_token: int = 4) -> int:
-    """Estimate token count for TEXT using a character heuristic."""
-    from twat_text.twat_text import estimate_tokens
-
-    return estimate_tokens(text, chars_per_token=chars_per_token)
-
-
-def _flag(name: str, value: object) -> bool:
-    """Parse a CLI boolean. Fire passes ``--flag=false`` as the truthy string "false"."""
-    if isinstance(value, bool):
-        return value
-    text = str(value).lower()
-    if text in ("true", "false"):
-        return text == "true"
-    msg = f"--{name} must be true or false, got {value!r}"
-    raise SystemExit(msg)
-
-
-def _clean(text: str, *, lowercase: bool | str = False, keep_paragraphs: bool | str = True) -> str:
-    """Clean whitespace and normalize typography in TEXT."""
-    from twat_text.twat_text import clean_text
-
-    return clean_text(
-        text, lowercase=_flag("lowercase", lowercase), keep_paragraphs=_flag("keep_paragraphs", keep_paragraphs)
-    )
 
 
 def _markdown(
     text: str,
     *,
-    source: str = "markdown",
-    target: str = "plain",
+    source: Literal["plain", "markdown", "html"] = "markdown",
+    target: Literal["plain", "html"] = "plain",
 ) -> str:
     """Convert TEXT between markdown/html/plain formats (source→target)."""
-    from twat_text.twat_text import convert_text
-
-    return convert_text(text, source=source, target=target)  # type: ignore[arg-type]
+    return convert_text(text, source=source, target=target)
 
 
 def _detect_lang(text: str) -> str:
     """Detect the language of TEXT (returns ISO 639-1 code via twat_llm)."""
-    from twat_text.twat_text import _twat_llm  # type: ignore[attr-defined]
-
-    llm = _twat_llm()
-    return llm.classify_text(text, labels=["language detection"])
+    prompt = "Identify the language. Return only its ISO 639-1 code.\n\n$input"
+    code = summarize(text, instruction=prompt).strip().lower()
+    if code not in ISO_639_1:
+        msg = "Expected an ISO 639-1 language code from the model"
+        raise ValueError(msg)
+    return code
 
 
 def _summarize(text: str, *, instruction: str | None = None) -> str:
     """Summarize TEXT via twat_llm (optional INSTRUCTION prompt)."""
-    from twat_text.twat_text import summarize
-
     return summarize(text, instruction=instruction)
 
 
 COMMANDS: dict[str, object] = {
     "version": _version,
-    "tokenize": _tokenize,
-    "clean": _clean,
+    "tokenize": estimate_tokens,
+    "clean": clean_text,
     "markdown": _markdown,
     "detect-lang": _detect_lang,
     "summarize": _summarize,
@@ -79,37 +63,37 @@ COMMANDS: dict[str, object] = {
 
 def main() -> None:
     """twat-text: text processing utilities."""
-    fire.Fire(COMMANDS, name="twat-text")
+    run_cli(COMMANDS, name="twat-text")
 
 
 def cmd_version() -> None:
     """twat-text version."""
-    fire.Fire(_version, name="twat-text-version")
+    run_cli(_version, name="twat-text-version")
 
 
 def cmd_tokenize() -> None:
     """Estimate token count for text."""
-    fire.Fire(_tokenize, name="twat-text-tokenize")
+    run_cli(estimate_tokens, name="twat-text-tokenize")
 
 
 def cmd_clean() -> None:
     """Clean and normalize text."""
-    fire.Fire(_clean, name="twat-text-clean")
+    run_cli(clean_text, name="twat-text-clean")
 
 
 def cmd_markdown() -> None:
     """Convert text between markdown/html/plain formats."""
-    fire.Fire(_markdown, name="twat-text-markdown")
+    run_cli(_markdown, name="twat-text-markdown")
 
 
 def cmd_detect_lang() -> None:
     """Detect language of text."""
-    fire.Fire(_detect_lang, name="twat-text-detect-lang")
+    run_cli(_detect_lang, name="twat-text-detect-lang")
 
 
 def cmd_summarize() -> None:
     """Summarize text via twat_llm."""
-    fire.Fire(_summarize, name="twat-text-summarize")
+    run_cli(_summarize, name="twat-text-summarize")
 
 
 if __name__ == "__main__":

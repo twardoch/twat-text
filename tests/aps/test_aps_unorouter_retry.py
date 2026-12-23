@@ -391,7 +391,7 @@ class RetryTests(unittest.TestCase):
         original = direct.dispatch
         calls, first = [], [True]
 
-        def local(db, payload, route, prompt, policy):
+        def local(db, payload, route, prompt, policy, *, key_fn):
             def send(*args):
                 calls.append(1)
                 if first[0]:
@@ -406,12 +406,12 @@ class RetryTests(unittest.TestCase):
                 prompt,
                 policy,
                 observe_fn=self.observe,
-                key_fn=lambda: KEY,
+                key_fn=key_fn,
                 send=send,
                 clock=lambda: self.now,
             )
 
-        with patch.object(direct, "dispatch", side_effect=local):
+        with patch.object(direct, "credentials", return_value=KEY), patch.object(direct, "dispatch", side_effect=local):
             budget = [1]
             result = q.continue_known_429(
                 lambda: q.live_calibration(self.db, direct.ROUTE, budget=budget),

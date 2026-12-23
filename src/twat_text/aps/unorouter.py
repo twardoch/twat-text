@@ -7,7 +7,6 @@ from datetime import timezone, UTC
 import hashlib
 import http.client
 import json
-import os
 import math
 from pathlib import Path
 import sys
@@ -101,19 +100,8 @@ def route_profile(recorded, route):
     return profile
 
 
-def credentials():
-    """Read the already-configured key via the installed bridge; never persist it."""
-    directory = os.environ.get("TWAT_TEXT_FREELLM_PATH") or str(Path.home() / "Developer/llm2/2611/askpoe2")
-    sys.path.insert(0, directory)
-    try:
-        import freellm
-
-        key = freellm.setting("UNOROUTER_API_KEY", "UNO_ROUTER_API_KEY", "UNOROUTER")
-    finally:
-        sys.path.remove(directory)
-    if not key:
-        raise ValueError("Existing UnoRouter credential unavailable")
-    return key
+def credentials() -> str:
+    return transport.bridge_key("UNOROUTER_API_KEY", "UNO_ROUTER_API_KEY", "UNOROUTER")[1]
 
 
 def get(url, key=None):
@@ -819,8 +807,14 @@ def dispatch(
     return transport.checked_completion(raw, attached)
 
 
-if __name__ == "__main__":
+def _worker() -> None:
     try:
         print(json.dumps(get_once(**json.load(sys.stdin))))
     except Exception:
         sys.exit(1)  # No credentials, account fields or provider bodies on stderr.
+
+
+if __name__ == "__main__":
+    from twat.common.cli import run_cli
+
+    run_cli(_worker, name="python -m twat_text.aps.unorouter")

@@ -1,18 +1,21 @@
 # this_file: src/twat_text/aps/semantics.py
 """Private, resumable semantic catalogue from fully assembled APS books."""
 
-import argparse
 import hashlib
 import importlib.metadata
 import json
 import sqlite3
 import tempfile
 import time
+from collections.abc import Iterable
 from contextlib import closing
+from functools import partial
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
+from typing import Literal
 
-from twat_text._argv import switch_values
+from twat.common.cli import error, run_cli
+from twat.common.files import atomic_output, check_output
 
 from . import books as aps_books
 from . import transport as aps_transport
@@ -62,14 +65,6 @@ def sha(value):
 
 def file_sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def write(path, value):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as stream:
-        stream.write(value)
-        temporary = Path(stream.name)
-    temporary.replace(path)
 
 
 def connect(work):
@@ -311,9 +306,9 @@ def relate_valid(result, payload):
     return result
 
 
-def infer(payload, route, prompt):
+def infer(payload, route, prompt, *, gateway: tuple[str, str] | None = None):
     """Return shared raw completion text; the job runner applies its own validator."""
-    return aps_transport.request(encoded(payload), route, prompt)
+    return aps_transport.request(encoded(payload), route, prompt, gateway=gateway)
 
 
 def job(db, stage, payload, prompt, routes, validate, complete):
@@ -327,6 +322,8 @@ def job(db, stage, payload, prompt, routes, validate, complete):
             return validate(json.loads(stored["result"]), payload)
         if stored["state"] != "pending":
             raise ValueError("Unresolved job requires explicit reconciliation: " + key)
+    if complete is infer:
+        complete = partial(infer, gateway=aps_transport.settings())
     with db:
         db.execute(
             "INSERT OR IGNORE INTO jobs(id,stage,input,state) VALUES(?,?,?,'pending')",
@@ -795,9 +792,15 @@ def verify_dataset(db, dataset):
     acyclic([(node["id"], cid) for node in dataset["hierarchy"] for cid in node["child_ids"]])
 
 
-def render(db, work, dataset):
+def render(
+    db: sqlite3.Connection, work: Path, dataset: dict, *, inputs: Iterable[Path] = (), overwrite: bool = False
+) -> Path:
     """Immutable reviewed-later snapshot; a final pointer changes only after all views exist."""
     verify_dataset(db, dataset)
+    sources = [source["path"] for book in dataset["books"] for source in book["sources"]]
+    sources.extend(inputs)
+    sources.append(work / "semantics.sqlite3")
+    pointer = check_output(work / "current.json", sources, overwrite=overwrite)
     fingerprint = sha(encoded(dataset))
     views = {
         "semantic-map": dataset,
@@ -841,7 +844,7 @@ def render(db, work, dataset):
                 ("md", markdown(name, data, dataset)),
             ):
                 filename = name + "." + suffix
-                write(staging / filename, contents)
+                (staging / filename).write_text(contents, encoding="utf-8")
                 hashes[filename] = file_sha(staging / filename)
         manifest = {
             "status": "generated-awaiting-independent-semantic-review",
@@ -856,7 +859,7 @@ def render(db, work, dataset):
             "jobs": dict(db.execute("SELECT state,COUNT(*) FROM jobs GROUP BY state")),
             "stages": dict(db.execute("SELECT stage,COUNT(*) FROM jobs GROUP BY stage")),
         }
-        write(staging / "manifest.json", encoded(manifest) + "\n")
+        (staging / "manifest.json").write_text(encoded(manifest) + "\n", encoding="utf-8")
         manifest_hash = file_sha(staging / "manifest.json")
         target = snapshots / manifest_hash
         if target.exists():
@@ -874,16 +877,9 @@ def render(db, work, dataset):
                 (name, digest, fingerprint),
             )
         db.execute("UPDATE runs SET state='generated-awaiting-review'")
-    write(
-        work / "current.json",
-        encoded(
-            {
-                "snapshot": str(target.relative_to(work)),
-                "manifest_sha256": file_sha(target / "manifest.json"),
-            }
-        )
-        + "\n",
-    )
+    with atomic_output(pointer, inputs=sources, overwrite=overwrite) as temp:
+        current = {"snapshot": str(target.relative_to(work)), "manifest_sha256": manifest_hash}
+        temp.write_text(encoded(current) + "\n", encoding="utf-8")
     return target
 
 
@@ -1111,39 +1107,37 @@ def reconcile(db, job_id, resolution, evidence, response=None):
         )
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["verify-input", "run", "status", "reconcile-job"])
-    parser.add_argument("--task1-db", type=Path)
-    parser.add_argument("--aps-output", type=Path, default=aps_books.BASE / "ebook-python-aps")
-    parser.add_argument(
-        "--work",
-        type=Path,
-        default=aps_books.BASE / "ebook-python-aps-work" / "semantics",
-    )
-    parser.add_argument("--models", nargs="+", default=[])
-    parser.add_argument("--verbose", action="store_true")
-    parser.add_argument("--job-id")
-    parser.add_argument("--resolution", choices=["recovered-response", "confirmed-no-completion"])
-    parser.add_argument("--evidence")
-    parser.add_argument("--response-file", type=Path)
-    args = parser.parse_args(switch_values(parser, ["--verbose"]))
+def _cli(
+    command: Literal["verify-input", "run", "status", "reconcile-job"],
+    *,
+    task1_db: Path | None = None,
+    aps_output: Path = aps_books.BASE / "ebook-python-aps",
+    work: Path = aps_books.BASE / "ebook-python-aps-work" / "semantics",
+    models: list[str] | None = None,
+    verbose: bool = False,
+    job_id: str | None = None,
+    resolution: Literal["recovered-response", "confirmed-no-completion"] | None = None,
+    evidence: str | None = None,
+    response_file: Path | None = None,
+    overwrite: bool = False,
+) -> None:
+    """Choose verify-input, run, status or reconcile-job. Separate model routes with commas."""
     import fcntl
 
-    args.work.mkdir(parents=True, exist_ok=True)
-    with (args.work / "semantics.lock").open("a") as lock:
+    work.mkdir(parents=True, exist_ok=True)
+    with (work / "semantics.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        with closing(connect(args.work)) as db:
-            if args.command == "reconcile-job":
+        with closing(connect(work)) as db:
+            if command == "reconcile-job":
                 reconcile(
                     db,
-                    args.job_id,
-                    args.resolution,
-                    args.evidence,
-                    args.response_file.read_text() if args.response_file else None,
+                    job_id,
+                    resolution,
+                    evidence,
+                    response_file.read_text() if response_file else None,
                 )
                 return
-            if args.command == "status":
+            if command == "status":
                 print(
                     encoded(
                         {
@@ -1153,10 +1147,10 @@ def main():
                     )
                 )
                 return
-            if not args.task1_db:
-                parser.error("--task1-db is required")
-            run_id, manifest, fragments = inspect_task1(args.task1_db, args.aps_output)
-            if args.command == "verify-input":
+            if not task1_db:
+                error("--task1-db is required", 2)
+            run_id, manifest, fragments = inspect_task1(task1_db, aps_output)
+            if command == "verify-input":
                 print(
                     encoded(
                         {
@@ -1168,13 +1162,18 @@ def main():
                     )
                 )
                 return
-            routes = aps_books.checked_routes(args.models, None)
+            routes = aps_books.checked_routes(models or [], None)
             if any(not route.startswith("freellm:") for route in routes):
-                parser.error("Task 2 uses verified free FreeLLM routes only")
-            if args.verbose:
+                error("Task 2 requires FreeLLM routes", 2)
+            if verbose:
                 print("Verified input; starting private semantic extraction", flush=True)
             dataset = build(db, run_id, manifest, fragments, routes)
-            print(render(db, args.work, dataset))
+            inputs = [task1_db, *(aps_output / f"{book}.md" for book in manifest["inventory"])]
+            print(render(db, work, dataset, inputs=inputs, overwrite=overwrite))
+
+
+def main() -> None:
+    run_cli(_cli, name="twat-aps-semantics")
 
 
 if __name__ == "__main__":

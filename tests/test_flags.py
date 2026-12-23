@@ -1,48 +1,45 @@
 # this_file: tests/test_flags.py
-"""CLI booleans through the real parsers, and publication over a source."""
+"""Switches through the installed command targets."""
 
 import sys
 from pathlib import Path
 
 import pytest
 
+import twat_text
 from twat_text import __main__ as cli
-from twat_text import twat_text
-from twat_text.aps import books
+from twat_text.aps import books, semantics
 
 
-def _run(monkeypatch: pytest.MonkeyPatch, entry, *args: str) -> None:
-    monkeypatch.setattr(sys, "argv", ["twat-text", *args])
-    entry()
-
-
-@pytest.mark.parametrize("entry", [cli.main, twat_text.main], ids=["fire", "argparse"])
+@pytest.mark.parametrize("entry", [cli.main, twat_text.main, cli.cmd_clean])
 @pytest.mark.parametrize(
-    ("flags", "expected"),
-    [
-        (["--lowercase=false"], "ABC"),
-        (["--lowercase=FALSE"], "ABC"),
-        (["--lowercase=True"], "abc"),
-        (["--lowercase"], "abc"),
-    ],
+    "flag, expected", [("=false", "ABC"), ("=FALSE", "ABC"), ("=True", "abc"), ("", "abc"), ("=nope", None)]
 )
-def test_clean_when_lowercase_given_then_parsed_as_boolean(
-    entry, flags: list[str], expected: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _run(monkeypatch, entry, "clean", "ABC", *flags)
-    assert expected in capsys.readouterr().out
+def test_clean_switch(entry, flag, expected, monkeypatch, capsys) -> None:
+    verb = [] if entry is cli.cmd_clean else ["clean"]
+    monkeypatch.setattr(sys, "argv", ["twat-text", *verb, "ABC", "--lowercase" + flag])
+    if expected is None:
+        with pytest.raises(SystemExit):
+            entry()
+    else:
+        entry()
+        assert capsys.readouterr().out.strip() == expected
 
 
-@pytest.mark.parametrize("entry", [cli.main, twat_text.main], ids=["fire", "argparse"])
-def test_clean_when_value_is_not_boolean_then_refused(entry, monkeypatch: pytest.MonkeyPatch) -> None:
-    with pytest.raises(SystemExit):
-        _run(monkeypatch, entry, "clean", "ABC", "--lowercase=nope")
-
-
-def test_publish_guard_when_target_links_to_a_source_then_refused(tmp_path: Path) -> None:
-    source = tmp_path / "chapter.md"
-    source.write_text("original")
-    target = tmp_path / "book.md"
-    target.hardlink_to(source)
-    with pytest.raises(ValueError, match="source file"):
-        books._refuse_source(target, [str(source)])
+@pytest.mark.parametrize("entry", [books.main, semantics.main])
+def test_status_switches(entry, tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.chdir(tmp_path)
+    argv = ["aps", "status", "--work=2024_01", "--verbose=false"]
+    for flag in ("--unknown", "--verbose=true", "--help"):
+        monkeypatch.setattr(sys, "argv", [*argv, flag])
+        if flag == "--help":
+            entry()
+        else:
+            with pytest.raises(SystemExit, match="2"):
+                entry()
+        assert not list(tmp_path.iterdir())
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", argv)
+    entry()
+    assert Path("2024_01").is_dir()
+    assert not capsys.readouterr().err

@@ -1,6 +1,6 @@
 # CLI Reference
 
-`twat-text` ships a [Fire](https://github.com/google/python-fire)-based CLI. After installation every subcommand is also available as a standalone entry-point (`twat-text-clean`, `twat-text-tokenize`, …).
+`twat-text` uses the shared twat launcher. Use full option names. Unknown or repeated options stop the command before it runs. Each subcommand also has a standalone entry point.
 
 ## Entry point
 
@@ -60,12 +60,12 @@ twat-text clean "  Hello   world  "
 twat-text clean "Hello World" --lowercase
 # hello world
 
-twat-text clean "Para one\n\n\nPara two"
+twat-text clean $'Para one\n\n\nPara two'
 # Para one
 #
 # Para two
 
-twat-text clean "Para one\n\nPara two" --no-keep-paragraphs
+twat-text clean $'Para one\n\nPara two' --keep-paragraphs=false
 # Para one Para two
 ```
 
@@ -119,6 +119,10 @@ twat-text summarize "Long article text..." --instruction "Focus on key dates"
 | `--instruction` | `None`  | Optional prompt directive for the LLM |
 
 ______________________________________________________________________
+
+### `detect-lang`
+
+`twat-text detect-lang "Bonjour"` asks the configured LLM for the language and prints a validated ISO 639-1 code such as `fr`. Requires `twat-text[llm]`.
 
 ## Standalone entry-points
 

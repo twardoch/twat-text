@@ -105,6 +105,28 @@ class ScaleTests(unittest.TestCase):
         self.db.rollback()
         self.assertIsNone(self.db.execute("SELECT value FROM preparation WHERE key='owner-note'").fetchone())
 
+    def test_publication_preflights_all_destinations_and_other_books_sources(self) -> None:
+        root = self.root / "protected"
+        for name in ("first", "second"):
+            (root / name).mkdir(parents=True)
+            (root / name / "1.md").write_text(f"# {name}")
+        db = books.connect(self.root / "protected-work")
+        self.addCleanup(db.close)
+        books.prepare(db, [root], "prompt", 3000, list, lambda t, n: [t])
+        self.out.mkdir()
+        target = self.out / "second.md"
+        target.write_text("hand-edited")
+        with self.assertRaises(FileExistsError):
+            books.publish(db, self.out)
+        self.assertEqual(target.read_text(), "hand-edited")
+        self.assertFalse((self.out / "first.md").exists())
+        target.unlink()
+        target.hardlink_to(root / "first/1.md")
+        with self.assertRaisesRegex(ValueError, "also an input"):
+            books.publish(db, self.out, overwrite=True)
+        self.assertFalse((self.out / "first.md").exists())
+        self.assertTrue(target.samefile(root / "first/1.md"))
+
     def test_readonly_task2_rejects_concurrent_receipt_commit(self):
         books.publish(self.db, self.out)
         original = quality.verify_selection
@@ -131,31 +153,31 @@ class ScaleTests(unittest.TestCase):
     def test_publication_reserves_writer_lock_through_replace_and_next_operation_is_fresh(
         self,
     ):
-        original = Path.replace
+        self.out.mkdir()
+        (self.out / "book.md").write_text("Prior owner artifact.")
+        original = os.replace
         outcomes = []
 
         def replace(path, target):
-            if path.suffix == ".new":
+            def writer():
+                with (
+                    closing(sqlite3.connect(self.root / "work/aps.sqlite3", timeout=0)) as db,
+                    db,
+                ):
+                    try:
+                        add_hold(db)
+                        outcomes.append("committed")
+                    except sqlite3.OperationalError as error:
+                        outcomes.append(str(error))
 
-                def writer():
-                    with (
-                        closing(sqlite3.connect(self.root / "work/aps.sqlite3", timeout=0)) as db,
-                        db,
-                    ):
-                        try:
-                            add_hold(db)
-                            outcomes.append("committed")
-                        except sqlite3.OperationalError as error:
-                            outcomes.append(str(error))
-
-                thread = threading.Thread(target=writer)
-                thread.start()
-                thread.join(3)
-                self.assertFalse(thread.is_alive())
+            thread = threading.Thread(target=writer)
+            thread.start()
+            thread.join(3)
+            self.assertFalse(thread.is_alive())
             return original(path, target)
 
-        with patch.object(Path, "replace", replace):
-            self.assertEqual(books.publish(self.db, self.out), ["book"])
+        with patch.object(os, "replace", replace):
+            self.assertEqual(books.publish(self.db, self.out, overwrite=True), ["book"])
         self.assertEqual(outcomes, ["database is locked"])
         with closing(sqlite3.connect(self.root / "work/aps.sqlite3")) as writer, writer:
             add_hold(writer)
@@ -166,7 +188,7 @@ class ScaleTests(unittest.TestCase):
     def test_source_change_during_replace_preserves_backup_and_reports_occupied_output(
         self,
     ):
-        original = Path.replace
+        original = os.replace
         for existing in (False, True):
             with self.subTest(existing=existing):
                 output = self.root / str(existing)
@@ -176,14 +198,12 @@ class ScaleTests(unittest.TestCase):
                     target.write_text("Prior owner artifact.")
 
                 def replace(path, destination):
-                    result = original(path, destination)
-                    if path.suffix == ".new":
-                        self.source.write_text(self.text + "Changed during replacement.")
-                    return result
+                    original(path, destination)
+                    self.source.write_text(self.text + "Changed during replacement.")
 
-                with patch.object(Path, "replace", replace):
+                with patch.object(os, "replace", replace):
                     with self.assertRaisesRegex(RuntimeError, "rollback incomplete") as caught:
-                        books.publish(self.db, output)
+                        books.publish(self.db, output, overwrite=True)
                 self.assertRegex(str(caught.exception.__cause__), "source changed")
                 self.assertEqual(target.read_text(), self.text)
                 (staging,) = output.glob(".aps-publish-*")
@@ -193,7 +213,7 @@ class ScaleTests(unittest.TestCase):
                 self.source.write_text(self.text)
 
     def test_absent_destination_recovers_prior_artifact_without_overwrite(self):
-        original_replace = Path.replace
+        original_replace = os.replace
         for prior in (False, True):
             with self.subTest(prior=prior):
                 output = self.root / str(prior)
@@ -203,15 +223,13 @@ class ScaleTests(unittest.TestCase):
                     target.write_text("Prior owner artifact.")
 
                 def replace(path, destination):
-                    result = original_replace(path, destination)
-                    if path.suffix == ".new":
-                        target.unlink()  # An owner removed the published file.
-                        self.source.write_text("Changed source.")
-                    return result
+                    original_replace(path, destination)
+                    target.unlink()  # An owner removed the published file.
+                    self.source.write_text("Changed source.")
 
-                with patch.object(Path, "replace", replace):
+                with patch.object(os, "replace", replace):
                     with self.assertRaisesRegex(ValueError, "source changed"):
-                        books.publish(self.db, output)
+                        books.publish(self.db, output, overwrite=True)
                 if prior:
                     self.assertEqual(target.read_text(), "Prior owner artifact.")
                 else:
@@ -227,35 +245,31 @@ class ScaleTests(unittest.TestCase):
         (alternate / "1.md").write_text("Different source.")
         with self.db:
             self.db.execute("UPDATE chunks SET source=? WHERE source!=''", (str(alias / "1.md"),))
-        original = Path.replace
+        original = os.replace
 
         def replace(path, target):
-            result = original(path, target)
-            if path.suffix == ".new":
-                alias.unlink()
-                alias.symlink_to(alternate, target_is_directory=True)
-            return result
+            original(path, target)
+            alias.unlink()
+            alias.symlink_to(alternate, target_is_directory=True)
 
-        with patch.object(Path, "replace", replace):
+        with patch.object(os, "replace", replace):
             with self.assertRaisesRegex(RuntimeError, "rollback incomplete") as caught:
-                books.publish(self.db, self.out)
+                books.publish(self.db, self.out, overwrite=True)
         self.assertRegex(str(caught.exception.__cause__), "source path changed")
         self.assertEqual((self.out / "book.md").read_text(), self.text)
 
     def test_same_connection_hold_during_replace_reports_output_and_persists_hold(
         self,
     ):
-        original = Path.replace
+        original = os.replace
 
         def replace(path, target):
-            result = original(path, target)
-            if path.suffix == ".new":
-                add_hold(self.db)
-            return result
+            original(path, target)
+            add_hold(self.db)
 
-        with patch.object(Path, "replace", replace):
+        with patch.object(os, "replace", replace):
             with self.assertRaisesRegex(RuntimeError, "rollback incomplete") as caught:
-                books.publish(self.db, self.out)
+                books.publish(self.db, self.out, overwrite=True)
         self.assertRegex(str(caught.exception.__cause__), "snapshot changed")
         self.assertEqual((self.out / "book.md").read_text(), self.text)
         self.assertTrue(quality.holds(self.db))
@@ -288,7 +302,7 @@ class ScaleTests(unittest.TestCase):
             patch.object(Path, "read_bytes", read),
         ):
             with self.assertRaisesRegex(RuntimeError, "rollback incomplete") as caught:
-                books.publish(self.db, self.out)
+                books.publish(self.db, self.out, overwrite=True)
         self.assertRegex(str(caught.exception.__cause__), "snapshot changed")
         (staging,) = self.out.glob(".aps-publish-*")
         self.assertEqual((staging / "0.old").read_text(), "Prior owner artifact.")
@@ -375,15 +389,14 @@ class ScaleTests(unittest.TestCase):
         self.out.mkdir()
         for book in ("book", "book2"):
             (self.out / f"{book}.md").write_text(f"Prior {book} artifact.")
-        original_replace, original_link = Path.replace, os.link
+        original_replace, original_link = os.replace, os.link
         restored = []
 
         def replace(path, target):
-            result = original_replace(path, target)
-            if path.suffix == ".new" and Path(target).name == "book2.md":
+            original_replace(path, target)
+            if Path(target).name == "book2.md":
                 second.write_text("Changed during replacement.")
                 (self.out / "book.md").unlink()  # Simulate an owner removing one output.
-            return result
 
         def link(source, target, **kwargs):
             if Path(source).suffix == ".old":
@@ -392,9 +405,9 @@ class ScaleTests(unittest.TestCase):
                     raise OSError("injected restore failure")
             return original_link(source, target, **kwargs)
 
-        with patch.object(Path, "replace", replace), patch.object(os, "link", link):
+        with patch.object(os, "replace", replace), patch.object(os, "link", link):
             with self.assertRaisesRegex(RuntimeError, "rollback incomplete") as caught:
-                books.publish(db, self.out)
+                books.publish(db, self.out, overwrite=True)
         self.assertCountEqual(restored, ["book.md", "book2.md"])
         self.assertEqual((self.out / "book.md").read_text(), "Prior book artifact.")
         self.assertEqual(
@@ -446,19 +459,17 @@ class ScaleTests(unittest.TestCase):
         self.out.mkdir()
         target = self.out / "book.md"
         target.write_text("Prior owner artifact.")
-        original_replace = Path.replace
+        original_replace = os.replace
 
         def replace(path, destination):
             if path.suffix == ".old" or Path(destination).suffix == ".rejected":
                 raise AssertionError("Rollback must not replace or withdraw an occupied path")
-            result = original_replace(path, destination)
-            if path.suffix == ".new":
-                self.source.write_text("Changed source.")
-            return result
+            original_replace(path, destination)
+            raise OSError("interrupted after replacement")
 
-        with patch.object(Path, "replace", replace):
+        with patch.object(os, "replace", replace):
             with self.assertRaisesRegex(RuntimeError, "rollback incomplete") as caught:
-                books.publish(self.db, self.out)
+                books.publish(self.db, self.out, overwrite=True)
         (staging,) = self.out.glob(".aps-publish-*")
         self.assertEqual((staging / "0.old").read_text(), "Prior owner artifact.")
         self.assertEqual(target.read_text(), self.text)
@@ -471,20 +482,18 @@ class ScaleTests(unittest.TestCase):
         self.out.mkdir()
         target = self.out / "book.md"
         target.write_text("Prior owner artifact.")
-        original_replace = Path.replace
+        original_replace = os.replace
 
         def replace(path, destination):
-            result = original_replace(path, destination)
-            if path.suffix == ".new":
-                owner = self.out / "owner.new"
-                owner.write_text("Concurrent owner artifact.")
-                original_replace(owner, destination)
-                self.source.write_text("Changed source.")
-            return result
+            original_replace(path, destination)
+            owner = self.out / "owner.new"
+            owner.write_text("Concurrent owner artifact.")
+            original_replace(owner, destination)
+            self.source.write_text("Changed source.")
 
-        with patch.object(Path, "replace", replace):
+        with patch.object(os, "replace", replace):
             with self.assertRaisesRegex(RuntimeError, "rollback incomplete"):
-                books.publish(self.db, self.out)
+                books.publish(self.db, self.out, overwrite=True)
         (staging,) = self.out.glob(".aps-publish-*")
         self.assertEqual((staging / "0.old").read_text(), "Prior owner artifact.")
         self.assertEqual(target.read_text(), "Concurrent owner artifact.")

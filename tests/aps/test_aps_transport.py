@@ -623,6 +623,9 @@ class TransportTests(unittest.TestCase):
             self.assertEqual(transport.settings(), ("http://localhost:3001/v1", "fixture-key"))
         module.setting.assert_called_once_with("FREELLMAPI_API_KEY", "FREE_LLMAPI_API_KEY")
         module.freellm.assert_not_called()
+        module.base_url.return_value = "https://bad host/v1"
+        with patch.dict(sys.modules, {"freellm": module}), self.assertRaisesRegex(ValueError, "endpoint"):
+            transport.settings()
 
 
 if __name__ == "__main__":

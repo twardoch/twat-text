@@ -1,14 +1,16 @@
 # this_file: src/twat_text/aps/quality.py
 """Durable evidence-bearing APS review. Model review is not proof of fidelity."""
 
-import argparse
 from contextlib import closing, contextmanager
-from functools import lru_cache
+from functools import cache, lru_cache
 import json
 import math
 import sqlite3
 from pathlib import Path
 import time
+from typing import Literal
+
+from twat.common.cli import error, run_cli
 
 from ._extra import require
 from . import books
@@ -410,9 +412,12 @@ def quality_routes(routes):
 
 
 def live_completions(db):
-    def complete(payload, route, prompt):
-        return direct.dispatch(db, payload, route, prompt, policy())
+    credentials = cache(direct.credentials)
 
+    def complete(payload, route, prompt):
+        return direct.dispatch(db, payload, route, prompt, policy(), key_fn=credentials)
+
+    complete.available = lambda *_: bool(credentials())
     return complete
 
 
@@ -424,6 +429,7 @@ def live_calibration(db, route, request_limit=1, input_limit=INPUT_TOKENS, budge
         raise ValueError("Use an exact enabled direct route and a finite request cap")
     records = {}
     budget = [request_limit] if budget is None else budget
+    complete = live_completions(db)
     for job in calibration_inputs(CALIBRATION, route)["jobs"]:
         if holds(db):
             return {"complete": False, "reason": "unknown"}
@@ -434,13 +440,10 @@ def live_calibration(db, route, request_limit=1, input_limit=INPUT_TOKENS, budge
         if replay is None and budget[0] <= 0:
             return {"complete": False, "reason": "request-budget"}
         if replay is None:
+            complete.available(job["payload"], route, AUDIT)
             budget[0] -= 1
         try:
-            raw = (
-                transport.Completion(*replay)
-                if replay is not None
-                else direct.dispatch(db, job["payload"], route, AUDIT, policy())
-            )
+            raw = transport.Completion(*replay) if replay is not None else complete(job["payload"], route, AUDIT)
         except direct.RetryDeferred as error:
             if not direct.safe_retry_error(db, error):
                 return {"complete": False, "reason": "unknown"}
@@ -687,12 +690,12 @@ def request(
         return None, "unknown"
     if existing is None or resuming:
         replay = direct.recorded_response(db, payload, model, prompt, policy_record)
-        available = getattr(complete, "available", None)
-        if replay is None and available is not None and not available(payload, model, prompt):
-            return None, "recording-needed"
         needs_submission = replay is None and getattr(complete, "local_only", False) is not True
         if needs_submission and budget is not None and budget[0] <= 0:
             return None, "request-budget"
+        available = getattr(complete, "available", None)
+        if replay is None and available is not None and not available(payload, model, prompt):
+            return None, "recording-needed"
         with db:
             if resuming:
                 db.execute(
@@ -1427,112 +1430,90 @@ def completion_status(db):
     }
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "command",
-        choices=[
-            "status",
-            "calibrate-live",
-            "review-live",
-            "review-recorded",
-            "calibration-inputs",
-            "check-calibration",
-        ],
-    )
-    parser.add_argument("--work", type=Path)
-    parser.add_argument("--output", type=Path)
-    parser.add_argument("--records", type=Path)
-    parser.add_argument("--models", nargs="+", default=[])
-    parser.add_argument("--input-limit", type=int, default=INPUT_TOKENS)
-    parser.add_argument("--request-limit", type=int)
-    parser.add_argument("--wait-seconds", type=float, default=300)
-    parser.add_argument(
-        "--fixture",
-        type=Path,
-        default=CALIBRATION,
-    )
-    args = parser.parse_args()
-    if args.request_limit is None:
-        args.request_limit = 1 if args.command in ("review-live", "calibrate-live") else 100
-    if args.command in ("calibration-inputs", "check-calibration"):
-        if len(args.models) != 1:
-            parser.error("Calibration requires exactly one reviewer route")
-        if args.models[0] not in direct.ROUTES:
-            transport.require_free_route(args.models[0])
-        if args.command == "calibration-inputs":
-            print(encoded(calibration_inputs(args.fixture, args.models[0])))
-        else:
-            if args.records is None or args.work is None:
-                parser.error("check-calibration requires --records and --work to persist evidence")
-            result = calibration_results(args.fixture, args.models[0], json.loads(args.records.read_text()))
-            if args.work is not None:
-                import fcntl
+def _cli(
+    command: Literal[
+        "status", "calibrate-live", "review-live", "review-recorded", "calibration-inputs", "check-calibration"
+    ],
+    *,
+    work: Path | None = None,
+    output: Path | None = None,
+    records: Path | None = None,
+    models: list[str] | None = None,
+    input_limit: int = INPUT_TOKENS,
+    request_limit: int | None = None,
+    wait_seconds: float = 300,
+    fixture: Path = CALIBRATION,
+    overwrite: bool = False,
+) -> None:
+    """Choose status, calibrate-live, review-live, review-recorded, calibration-inputs or check-calibration.
 
-                args.work.mkdir(parents=True, exist_ok=True)
-                with (args.work / "process.lock").open("w") as lock:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    with closing(books.connect(args.work)) as db:
-                        identity, result = persist_calibration(
-                            db,
-                            args.fixture,
-                            args.models[0],
-                            json.loads(args.records.read_text()),
-                        )
-                        result = {**result, "calibration_receipt": identity}
-            print(encoded(result))
-            if not result["all_matched"]:
-                raise SystemExit(1)
-        return
-    if args.work is None or not (args.work / "aps.sqlite3").is_file():
-        parser.error("An existing APS --work directory is required")
+    Separate reviewer routes with commas."""
+    models = models or []
+    if request_limit is None:
+        request_limit = 1 if command in ("review-live", "calibrate-live") else 100
+    if command in ("calibration-inputs", "check-calibration"):
+        if len(models) != 1:
+            error("Calibration requires exactly one reviewer route", 2)
+        if models[0] not in direct.ROUTES:
+            transport.require_free_route(models[0])
+        if command == "calibration-inputs":
+            print(encoded(calibration_inputs(fixture, models[0])))
+            return
+        if records is None or work is None:
+            error("check-calibration requires --records and --work to persist evidence", 2)
+        work.mkdir(parents=True, exist_ok=True)
+    elif work is None or not (work / "aps.sqlite3").is_file():
+        error("An existing APS --work directory is required", 2)
     import fcntl
 
-    with (args.work / "process.lock").open("w") as lock:
+    with (work / "process.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        with closing(books.connect(args.work)) as db:
-            if args.command == "calibrate-live":
-                if len(args.models) != 1 or args.models[0] not in direct.ROUTES:
-                    parser.error("calibrate-live requires one exact allowlisted direct route")
-                budget = [args.request_limit]
+        with closing(books.connect(work)) as db:
+            if command == "check-calibration":
+                identity, result = persist_calibration(db, fixture, models[0], json.loads(records.read_text()))
+                print(encoded({**result, "calibration_receipt": identity}))
+                if not result["all_matched"]:
+                    raise SystemExit(1)
+            elif command == "calibrate-live":
+                if len(models) != 1 or models[0] not in direct.ROUTES:
+                    error("calibrate-live requires one exact allowlisted direct route", 2)
+                budget = [request_limit]
                 result = continue_known_429(
-                    lambda: live_calibration(db, args.models[0], args.request_limit, args.input_limit, budget),
+                    lambda: live_calibration(db, models[0], request_limit, input_limit, budget),
                     db,
                     budget,
-                    args.wait_seconds,
+                    wait_seconds,
                 )
                 print(encoded(result))
                 if not result["complete"]:
                     raise SystemExit(1)
-            elif args.command in ("review-recorded", "review-live"):
-                if not args.models or (args.command == "review-recorded" and args.records is None):
-                    parser.error("review-recorded requires --records and --models")
-                budget = [args.request_limit]
+            elif command in ("review-recorded", "review-live"):
+                if not models or (command == "review-recorded" and records is None):
+                    error("Review requires --models and recorded review also requires --records", 2)
+                budget = [request_limit]
 
                 def operation():
                     return review(
                         db,
-                        args.models,
+                        models,
                         Path(books.__file__).with_name("aps-prompt.txt").read_text(),
                         complete=(
                             live_completions(db)
-                            if args.command == "review-live"
-                            else recorded_completions(json.loads(args.records.read_text()))
+                            if command == "review-live"
+                            else recorded_completions(json.loads(records.read_text()))
                         ),
-                        input_limit=args.input_limit,
-                        request_limit=args.request_limit,
+                        input_limit=input_limit,
+                        request_limit=request_limit,
                         budget=budget,
                     )
 
                 result = (
-                    continue_known_429(operation, db, budget, args.wait_seconds)
-                    if args.command == "review-live"
-                    else operation()
+                    continue_known_429(operation, db, budget, wait_seconds) if command == "review-live" else operation()
                 )
                 status = completion_status(db)
-                published = books.publish(db, args.output) if args.output and status["complete"] else []
+                published = books.publish(db, output, overwrite=overwrite) if output and status["complete"] else []
                 print(encoded({"chunks": result, "status": status, "published": published}))
-                if not status["complete"] or (args.output and set(published) != set(status["books"])):
+                if not status["complete"] or (output and set(published) != set(status["books"])):
                     raise SystemExit(1)
             else:
                 tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -1543,6 +1524,10 @@ def main():
                     result["requests"] = dict(db.execute("SELECT state,count(*) FROM quality_requests GROUP BY state"))
                     result["selected"] = db.execute("SELECT count(*) FROM quality_selections").fetchone()[0]
                 print(encoded(result))
+
+
+def main() -> None:
+    run_cli(_cli, name="twat-aps-quality")
 
 
 if __name__ == "__main__":

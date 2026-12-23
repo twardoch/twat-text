@@ -255,7 +255,7 @@ class ReviewFixTests(unittest.TestCase):
                 "--work",
                 str(f.root / "work"),
                 "--models",
-                *f.routes,
+                ",".join(f.routes),
                 "--records",
                 str(records),
                 "--output",

@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import argparse
 import html
 import re
 import sys
@@ -16,7 +15,7 @@ from html.parser import HTMLParser
 from importlib import import_module
 from typing import Any, ClassVar, Literal, Protocol, cast
 
-from twat_text._argv import switch_values
+from twat.common.cli import run_cli
 
 WHITESPACE_RE = re.compile(r"[ \t\r\f\v]+")
 MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
@@ -313,53 +312,22 @@ def process_data(data: list[Any], config: Config | None = None, *, debug: bool =
     }
 
 
-def build_parser() -> argparse.ArgumentParser:
-    """Build the twat-text CLI parser."""
+def _chunk(text: str, *, max_chars: int = 2000, overlap: int = 0) -> None:
+    """Print chunks without flattening their paragraph breaks."""
+    for part in chunk_text(text, max_chars=max_chars, overlap=overlap):
+        print(part)
 
-    parser = argparse.ArgumentParser(description="twat-text deterministic and LLM-backed text utilities")
-    subparsers = parser.add_subparsers(dest="command")
-    clean_parser = subparsers.add_parser("clean", help="clean and normalize text")
-    clean_parser.add_argument("text")
-    clean_parser.add_argument("--lowercase", action="store_true")
 
-    chunk_parser = subparsers.add_parser("chunk", help="split text into chunks")
-    chunk_parser.add_argument("text")
-    chunk_parser.add_argument("--max-chars", type=int, default=2000)
-    chunk_parser.add_argument("--overlap", type=int, default=0)
-
-    convert_parser = subparsers.add_parser("convert", help="convert markdown/html/plain boundaries")
-    convert_parser.add_argument("text")
-    convert_parser.add_argument("--source", choices=["plain", "markdown", "html"], default="plain")
-    convert_parser.add_argument("--target", choices=["plain", "html"], default="plain")
-
-    summarize_parser = subparsers.add_parser("summarize", help="summarize via twat_llm")
-    summarize_parser.add_argument("text")
-    summarize_parser.add_argument("--instruction")
-
-    rewrite_parser = subparsers.add_parser("rewrite", help="rewrite via twat_llm")
-    rewrite_parser.add_argument("text")
-    rewrite_parser.add_argument("--instruction", required=True)
-    return parser
+def _rewrite(text: str, *, instruction: str) -> str:
+    """Rewrite text via twat_llm."""
+    return rewrite(text, instruction=instruction)
 
 
 def main() -> int:
-    """Run the twat-text command-line interface."""
+    """Run the host plugin, including its original chunk, convert and rewrite commands."""
+    from twat_text.__main__ import COMMANDS  # noqa: PLC0415
 
-    parser = build_parser()
-    args = parser.parse_args(switch_values(parser, ["--lowercase"]))
-    if args.command == "clean":
-        print(clean_text(args.text, lowercase=args.lowercase))
-    elif args.command == "chunk":
-        for part in chunk_text(args.text, max_chars=args.max_chars, overlap=args.overlap):
-            print(part)
-    elif args.command == "convert":
-        print(convert_text(args.text, source=args.source, target=args.target))
-    elif args.command == "summarize":
-        print(summarize(args.text, instruction=args.instruction))
-    elif args.command == "rewrite":
-        print(rewrite(args.text, instruction=args.instruction))
-    else:
-        parser.print_help()
+    run_cli({**COMMANDS, "chunk": _chunk, "convert": convert_text, "rewrite": _rewrite}, name="twat text")
     return 0
 
 

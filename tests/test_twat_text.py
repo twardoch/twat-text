@@ -117,8 +117,16 @@ def test_rewrite_uses_twat_llm_adapter(mock_rewrite: Any) -> None:
     mock_rewrite.assert_called_once_with("hi", instruction="formal", model_ids=None)
 
 
-def test_main_help_runs() -> None:
-    """CLI help path exits successfully through argparse."""
-
-    with patch("sys.argv", ["twat-text", "clean", "  Hello   world  "]):
+@pytest.mark.parametrize(
+    ("args", "output"),
+    [
+        (["clean", "  Hello   world  "], "Hello world"),
+        (["chunk", "One\n\nTwo", "--max-chars=8"], "One\n\nTwo"),
+        (["convert", "**One**"], "**One**"),
+        (["markdown", "**One**"], "One"),
+    ],
+)
+def test_plugin_commands(args: list[str], output: str, capsys: pytest.CaptureFixture[str]) -> None:
+    with patch("sys.argv", ["twat.text", *args]):
         assert main() == 0
+    assert capsys.readouterr().out == output + "\n"

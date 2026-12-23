@@ -27,11 +27,20 @@ Each command is also runnable as `python -m twat_text.aps.<module> --help`.
 
 ## Books
 
+Put each book in its own subdirectory under a root. For generation, ask the owner for the
+private `freellm.py` script. It is unavailable on PyPI. Neither `aps` nor `all`
+includes it. Install its imports with `pip install openai fire python-dotenv` in the same environment.
+Set `TWAT_TEXT_FREELLM_PATH` to the directory containing the script. It must provide
+`setting("FREELLMAPI_API_KEY", "FREE_LLMAPI_API_KEY")` returning a nonempty key and
+`base_url()` returning an HTTP(S) gateway base URL. A missing bridge stops generation before
+a job is claimed or an attempt is recorded. Direct live calibration and review use the same
+script’s `setting()` to read `UNOROUTER_API_KEY`. Recorded review works offline.
+
 ```bash
 twat-aps-books prepare --root docs/ --work work/ --output out/
 twat-aps-books status  --root docs/ --work work/
 twat-aps-books run     --root docs/ --work work/ --output out/ \
-  --models freellm:openrouter:some-model:free freellm:unorouter:glm-5.3-flash:free
+  --models freellm:unorouter:solar-pro4:free,freellm:unorouter:step-5-preview:free
 ```
 
 - **State** lives in `work/aps.sqlite3` (WAL). Every raw response is committed before it is
@@ -39,8 +48,13 @@ twat-aps-books run     --root docs/ --work work/ --output out/ \
 - **Fingerprints** cover sources, prompt, processor code, chunker, tokenizer and dependency
   versions. If any of them changes, the run stops rather than mixing incompatible output.
   Upgrading `twat-text` therefore starts a new work directory.
-- **Model selectors** must be explicit free pins (`freellm:` prefix). Paid, auto and malformed
-  selectors are rejected, and no fallback model list is ever sent.
+- **Routes** for generation must name at least two distinct models. Separate models in
+  `--models` and directories in `--root` with commas. FreeLLM routing trusts the gateway
+  to enforce free-only service. APS checks selector syntax and does no gateway price check.
+  Verify availability, pricing and privacy before sending your corpus.
+- **Publication** checks all accepted destinations against every registered source before writing.
+  Use `--overwrite` to replace existing Markdown outputs or the semantic `current.json` pointer.
+  Input aliases remain protected. Only reviewed books are published.
 - **Retries**: an explicit rejection is retried on a different model, up to 3 attempts. 5xx
   responses, redirects, timeouts and malformed bodies are recorded as `unknown` and never retried,
   because the request may still have been billed or executed.
@@ -55,7 +69,7 @@ The system prompt ships as `aps-prompt.txt` inside the package.
 | Variable                 | Default        | Purpose                                              |
 | ------------------------ | -------------- | ---------------------------------------------------- |
 | `TWAT_TEXT_APS_BASE`     | `./_private`   | Base for default `--work` and `--output` paths       |
-| `TWAT_TEXT_FREELLM_PATH` | local checkout | Directory that provides the `freellm` gateway client |
+| `TWAT_TEXT_FREELLM_PATH` | Python import path | Directory containing the private `freellm.py` |
 
 Pass `--work` and `--output` explicitly in scripts; the defaults exist for interactive use.
 
