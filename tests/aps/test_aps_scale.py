@@ -516,7 +516,7 @@ class ScaleTests(unittest.TestCase):
             "# Second book\n\nThe fictional label is green.\n",
         )
         (staging,) = self.out.glob(".aps-publish-*")
-        self.assertIn(str(staging), str(caught.exception))
+        self.assertIn(str(staging.resolve()), str(caught.exception))
         self.assertRegex(str(caught.exception.__cause__), "source changed")
         self.assertCountEqual(
             [p.read_text() for p in staging.glob("*.old")],
@@ -772,10 +772,12 @@ class PublicationRecoveryTests(unittest.TestCase):
         record = self.record("symlink")
         target, backup = record[:2]
         target.unlink()
-        target.symlink_to(self.root / "owner-missing")
+        # Resolve first: Windows cannot expand a short folder name through a dangling link.
+        missing = self.root.resolve() / "owner-missing"
+        target.symlink_to(missing)
         failures = books._restore_publication([record], self.staging)
         self.assertTrue(target.is_symlink())
-        self.assertEqual(target.resolve(), (self.root / "owner-missing").resolve())
+        self.assertEqual(target.resolve(), missing)
         self.assertEqual(backup.read_text(), "Prior owner artifact.")
         self.assertTrue(failures)
 

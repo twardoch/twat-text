@@ -582,7 +582,8 @@ class SemanticsTests(unittest.TestCase):
 
         with patch.object(semantics, "markdown", redirect), self.assertRaises(ValueError):
             semantics.render(self.db, self.work, dataset, overwrite=True)
-        self.assertEqual(pointer.readlink(), manifest)
+        self.assertTrue(pointer.is_symlink())
+        self.assertEqual(pointer.resolve(), manifest.resolve())
         self.assertEqual(manifest.read_bytes(), original)
 
     def test_render_refuses_pointer_hard_link_to_manifest(self) -> None:
