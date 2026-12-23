@@ -1,3 +1,4 @@
+# this_file: src/twat_text/__init__.py
 """twat-text: Text processing utilities for the twat ecosystem."""
 
 from __future__ import annotations
