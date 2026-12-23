@@ -1,11 +1,13 @@
 # this_file: tests/aps/test_aps_paths.py
 """Private defaults follow the checkout; corpus inputs must be explicit."""
 
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from twat_text.aps import books as aps_books
@@ -64,3 +66,43 @@ class APSPathTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.strip(), "{}")
+
+    def test_status_closes_its_database(self):
+        # Windows cannot delete or move a work folder while its database is open.
+        opened = []
+        connect = aps_books.connect
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(aps_books, "connect", lambda work: opened.append(connect(work)) or opened[-1]),
+        ):
+            aps_books._cli("status", work=Path(temp))
+            with self.assertRaisesRegex(sqlite3.ProgrammingError, "closed"):
+                opened[0].execute("SELECT 1")
+
+    def test_files_are_read_as_utf8_whatever_the_code_page(self):
+        script = (
+            "import sys; from pathlib import Path; from twat_text.aps import books, quality\n"
+            "quality.policy()\n"
+            "books._cli('reconcile-poe', work=Path(sys.argv[1]), poe_reconciliation=Path(sys.argv[2]))"
+        )
+        strict = [f"-Werror::EncodingWarning:twat_text.aps.{name}" for name in ("books", "quality", "unorouter")]
+        with tempfile.TemporaryDirectory() as temp:
+            usage = Path(temp) / "usage.json"
+            usage.write_text("[]", encoding="utf-8")
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-X",
+                    "warn_default_encoding",
+                    *strict,
+                    "-c",
+                    script,
+                    str(Path(temp) / "work"),
+                    str(usage),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        self.assertNotIn("EncodingWarning", result.stderr)
+        self.assertIn("nonempty list of usage records", result.stderr)

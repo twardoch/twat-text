@@ -850,7 +850,7 @@ def render(
                 ("md", markdown(name, data, dataset)),
             ):
                 filename = name + "." + suffix
-                (staging / filename).write_text(contents, encoding="utf-8")
+                (staging / filename).write_text(contents, encoding="utf-8", newline="\n")
                 hashes[filename] = file_sha(staging / filename)
         manifest = {
             "status": "generated-awaiting-independent-semantic-review",
@@ -865,7 +865,7 @@ def render(
             "jobs": dict(db.execute("SELECT state,COUNT(*) FROM jobs GROUP BY state")),
             "stages": dict(db.execute("SELECT stage,COUNT(*) FROM jobs GROUP BY stage")),
         }
-        (staging / "manifest.json").write_text(encoded(manifest) + "\n", encoding="utf-8")
+        (staging / "manifest.json").write_text(encoded(manifest) + "\n", encoding="utf-8", newline="\n")
         manifest_hash = file_sha(staging / "manifest.json")
         target = snapshots / manifest_hash
         aps_books.publication_file(work, pointer.name, overwrite=overwrite)
@@ -887,8 +887,8 @@ def render(
                     (name, digest, fingerprint),
                 )
             db.execute("UPDATE runs SET state='generated-awaiting-review'")
-        current = {"snapshot": str(target.relative_to(work)), "manifest_sha256": manifest_hash}
-        temp.write_text(encoded(current) + "\n", encoding="utf-8")
+        current = {"snapshot": target.relative_to(work).as_posix(), "manifest_sha256": manifest_hash}
+        temp.write_text(encoded(current) + "\n", encoding="utf-8", newline="\n")
     return target
 
 
@@ -1133,7 +1133,7 @@ def _cli(
     """Choose verify-input, run, status or reconcile-job. Separate model routes with commas."""
 
     work.mkdir(parents=True, exist_ok=True)
-    with (work / "semantics.lock").open("a") as lock:
+    with (work / "semantics.lock").open("a", encoding="utf-8") as lock:
         lock_exclusive(lock)
         with closing(connect(work)) as db:
             if command == "reconcile-job":
@@ -1142,7 +1142,7 @@ def _cli(
                     job_id,
                     resolution,
                     evidence,
-                    response_file.read_text() if response_file else None,
+                    response_file.read_text(encoding="utf-8") if response_file else None,
                 )
                 return
             if command == "status":

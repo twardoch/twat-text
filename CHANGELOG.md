@@ -7,6 +7,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- On Windows, APS publishes books with the exact line endings of the accepted text. Before,
+  every line ending was changed and semantic verification rejected the published books.
+- APS reads its prompts, evidence, recordings and recovered responses as UTF-8 on every system.
+- Semantic snapshots use the same line endings, and `current.json` the same `/` path separator,
+  on every system.
+- `twat-aps-books` closes its database when a command finishes or fails.
+
 ## [3.0.0]
 
 ### Changed

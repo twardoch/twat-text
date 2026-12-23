@@ -152,7 +152,7 @@ class SemanticsTests(unittest.TestCase):
         ):
             self.assertTrue((target / (name + ".json")).is_file())
             self.assertTrue((target / (name + ".md")).is_file())
-        manifest = json.loads((target / "manifest.json").read_text())
+        manifest = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
         self.assertIn("awaiting", manifest["status"])
         self.assertTrue(
             all(semantics.file_sha(target / name) == digest for name, digest in manifest["artifacts"].items())
@@ -172,7 +172,7 @@ class SemanticsTests(unittest.TestCase):
 
     def test_source_and_output_drift_are_rejected(self):
         path = self.sources / "A" / "00.md"
-        original = path.read_text()
+        original = path.read_text(encoding="utf-8")
         path.write_text("changed")
         with self.assertRaisesRegex(ValueError, "hash mismatch"):
             self.inspect()
@@ -375,12 +375,13 @@ class SemanticsTests(unittest.TestCase):
         self.assertEqual((first / "manifest.json").read_bytes(), first_manifest)
         self.assertEqual(
             json.loads(first_manifest)["dataset_sha256"],
-            json.loads((second / "manifest.json").read_text())["dataset_sha256"],
+            json.loads((second / "manifest.json").read_text(encoding="utf-8"))["dataset_sha256"],
         )
-        self.assertEqual(
-            second,
-            self.work / json.loads((self.work / "current.json").read_text())["snapshot"],
-        )
+        pointer = (self.work / "current.json").read_bytes()
+        self.assertEqual(second, self.work / json.loads(pointer)["snapshot"])
+        self.assertEqual(json.loads(pointer)["snapshot"], f"snapshots/{second.name}")
+        for data in (pointer, first_manifest, (second / "books.md").read_bytes()):
+            self.assertNotIn(b"\r", data)
 
     def test_globally_cyclic_proposals_remain_reviewable_and_resumable(self):
         calls = 0
@@ -412,7 +413,7 @@ class SemanticsTests(unittest.TestCase):
         self.assertTrue(dataset["relations"])
         semantics.acyclic([(edge["from"], edge["to"]) for edge in dataset["accepted_prerequisites"]])
         target = semantics.render(self.db, self.work, dataset)
-        self.assertIn("Unresolved prerequisite", (target / "coverage.md").read_text())
+        self.assertIn("Unresolved prerequisite", (target / "coverage.md").read_text(encoding="utf-8"))
         before = calls
         resumed = semantics.build(self.db, *self.inspect(), self.routes, conflicting)
         self.assertEqual(dataset, resumed)
@@ -472,10 +473,10 @@ class SemanticsTests(unittest.TestCase):
     def test_toc_and_keywords_resolve_labels_and_order_from_global_root(self):
         dataset = self.build()
         target = semantics.render(self.db, self.work, dataset)
-        toc = (target / "toc.md").read_text()
+        toc = (target / "toc.md").read_text(encoding="utf-8")
         self.assertLess(toc.index("All books: proposed learning order"), toc.index("Domain:"))
         self.assertIn("[class — Python]", toc)
-        keywords = (target / "keywords.md").read_text()
+        keywords = (target / "keywords.md").read_text(encoding="utf-8")
         self.assertIn("[class — Python]", keywords)
         self.assertIn("[class — CSS]", keywords)
         for text in (toc, keywords):
@@ -484,7 +485,7 @@ class SemanticsTests(unittest.TestCase):
             self.assertTrue(links)
             for link in links:
                 filename, anchor = link.split("#")
-                document = (target / (filename or "toc.md")).read_text()
+                document = (target / (filename or "toc.md")).read_text(encoding="utf-8")
                 self.assertIn('id="' + anchor + '"', document)
 
     def test_incoming_index_relation_links_other_endpoint_and_preserves_direction(self):
@@ -499,7 +500,7 @@ class SemanticsTests(unittest.TestCase):
             }
         ]
         target = semantics.render(self.db, self.work, dataset)
-        index = (target / "index.md").read_text()
+        index = (target / "index.md").read_text(encoding="utf-8")
         incoming = index.split("## " + second["label"] + " — " + second["domain"])[1]
         self.assertIn("Requires: [" + first["label"] + " — " + first["domain"] + "]", incoming)
         self.assertNotIn("Requires: [" + second["label"] + " — " + second["domain"] + "]", incoming)
@@ -632,7 +633,7 @@ class SemanticsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "immutable snapshot"):
             semantics.render(self.db, self.work, dataset, overwrite=True)
         self.assertEqual((self.work / "current.json").read_bytes(), pointer)
-        self.assertEqual((first / "toc.md").read_text(), "external corruption")
+        self.assertEqual((first / "toc.md").read_text(encoding="utf-8"), "external corruption")
 
     def test_hierarchy_and_relationship_prerequisites_share_global_cycle_check(self):
         relation = {

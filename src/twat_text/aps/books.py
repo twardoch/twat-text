@@ -15,6 +15,7 @@ from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import dataclass
 from functools import cache, partial
 from pathlib import Path
@@ -207,13 +208,18 @@ def segmentation_identity():
             versions[package] = "unavailable"
     # Editable installs can change implementation without changing their version.
     sources = {
-        "processor": digest(Path(__file__).read_text()),
-        "transport": digest(Path(aps_transport.__file__).read_text()),
+        "processor": digest(Path(__file__).read_text(encoding="utf-8")),
+        "transport": digest(Path(aps_transport.__file__).read_text(encoding="utf-8")),
     }
     try:
         from cerebrate_file import chunking, tokenizer
 
-        sources.update({module.__name__: digest(Path(module.__file__).read_text()) for module in (chunking, tokenizer)})
+        sources.update(
+            {
+                module.__name__: digest(Path(module.__file__).read_text(encoding="utf-8"))
+                for module in (chunking, tokenizer)
+            }
+        )
     except ImportError:
         sources["cerebrate_file"] = "unavailable"
     return ["aps-segmentation-v4-source-context", sources, versions]
@@ -801,7 +807,8 @@ def publish(db: sqlite3.Connection, output: Path, *, overwrite: bool = False) ->
             for book_id, target in targets.items():
                 with atomic_output(target, inputs=sources, overwrite=overwrite) as temporary:
                     publication_file(output, target.name, overwrite=overwrite)
-                    with temporary.open("w", encoding="utf-8") as stream:
+                    # Semantic checks compare bytes, so Windows must not translate line endings.
+                    with temporary.open("w", encoding="utf-8", newline="") as stream:
                         stream.writelines(r["response"] for r in snapshot.inventory[book_id])
                         stream.flush()
                         os.fsync(stream.fileno())
@@ -849,45 +856,45 @@ def _cli(
         error("tokens must be 1..3000; workers must be positive", 2)
 
     work.mkdir(parents=True, exist_ok=True)
-    with (work / "process.lock").open("w") as lock:
+    with (work / "process.lock").open("w", encoding="utf-8") as lock:
         lock_exclusive(lock)
-        db = connect(work)
-        if verbose:
-            import sys
+        with closing(connect(work)) as db:
+            if verbose:
+                import sys
 
-            print(f"Work database: {work / 'aps.sqlite3'}; command: {command}", file=sys.stderr)
-        if command == "reconcile-poe":
-            if not poe_reconciliation:
-                error("reconcile-poe requires --poe-reconciliation JSON_FILE", 2)
-            reconcile_poe(db, json.loads(poe_reconciliation.read_text()))
-        elif command in ("prepare", "run"):
-            prompt = Path(__file__).with_name("aps-prompt.txt").read_text()
-            encode_text = require("cerebrate_file.tokenizer").encode_text
-            splitter = require("semantic_text_splitter").TextSplitter
-            require("loguru").logger.disable("cerebrate_file")
+                print(f"Work database: {work / 'aps.sqlite3'}; command: {command}", file=sys.stderr)
+            if command == "reconcile-poe":
+                if not poe_reconciliation:
+                    error("reconcile-poe requires --poe-reconciliation JSON_FILE", 2)
+                reconcile_poe(db, json.loads(poe_reconciliation.read_text(encoding="utf-8")))
+            elif command in ("prepare", "run"):
+                prompt = Path(__file__).with_name("aps-prompt.txt").read_text(encoding="utf-8")
+                encode_text = require("cerebrate_file.tokenizer").encode_text
+                splitter = require("semantic_text_splitter").TextSplitter
+                require("loguru").logger.disable("cerebrate_file")
 
-            def token_splitter(text: str, limit: int) -> list[str]:
-                return splitter.from_callback(lambda value: len(encode_text(value)), limit, trim=False).chunks(text)
+                def token_splitter(text: str, limit: int) -> list[str]:
+                    return splitter.from_callback(lambda value: len(encode_text(value)), limit, trim=False).chunks(text)
 
-            # Recheck sources and prompt before resuming.
-            prepare(db, root, prompt, tokens, encode_text, token_splitter)
-        if command == "run":
-            evidence = json.loads(poe_evidence.read_text()) if poe_evidence else None
-            run(db, models or [], prompt, workers, poe_evidence=evidence)
-            published = publish(db, output, overwrite=overwrite)
-        print(json.dumps(dict(db.execute("SELECT state,COUNT(*) FROM chunks GROUP BY state").fetchall())))
-        holds = poe_holds(db)
-        if holds:
-            print(json.dumps({"poe_reconciliation_hold": [dict(row) for row in holds]}))
-            if command in ("run", "reconcile-poe"):
-                raise SystemExit("Poe reconciliation hold: actual zero-point usage required")
-        if command == "run" and db.execute("SELECT COUNT(*) FROM chunks WHERE state!='done'").fetchone()[0]:
-            raise SystemExit("Incomplete chunks remain; inspect SQLite attempts before resuming")
+                # Recheck sources and prompt before resuming.
+                prepare(db, root, prompt, tokens, encode_text, token_splitter)
+            if command == "run":
+                evidence = json.loads(poe_evidence.read_text(encoding="utf-8")) if poe_evidence else None
+                run(db, models or [], prompt, workers, poe_evidence=evidence)
+                published = publish(db, output, overwrite=overwrite)
+            print(json.dumps(dict(db.execute("SELECT state,COUNT(*) FROM chunks GROUP BY state").fetchall())))
+            holds = poe_holds(db)
+            if holds:
+                print(json.dumps({"poe_reconciliation_hold": [dict(row) for row in holds]}))
+                if command in ("run", "reconcile-poe"):
+                    raise SystemExit("Poe reconciliation hold: actual zero-point usage required")
+            if command == "run" and db.execute("SELECT COUNT(*) FROM chunks WHERE state!='done'").fetchone()[0]:
+                raise SystemExit("Incomplete chunks remain; inspect SQLite attempts before resuming")
 
-        if command == "run" and len(published) != db.execute("SELECT count(*) FROM books").fetchone()[0]:
-            raise SystemExit(
-                "Semantic review remains incomplete; mechanically done chunks are not publication acceptance"
-            )
+            if command == "run" and len(published) != db.execute("SELECT count(*) FROM books").fetchone()[0]:
+                raise SystemExit(
+                    "Semantic review remains incomplete; mechanically done chunks are not publication acceptance"
+                )
 
 
 def main() -> None:

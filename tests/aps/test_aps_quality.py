@@ -25,7 +25,7 @@ class QualityTests(unittest.TestCase):
         self.source = self.root / "source" / "book"
         self.source.mkdir(parents=True)
         self.text = "# Fictional source\n\nA loop over word assigns one character at each iteration.\n"
-        (self.source / "1.md").write_text(self.text)
+        (self.source / "1.md").write_text(self.text, newline="\n")
         self.db = books.connect(self.root / "work")
         self.addCleanup(lambda: self.db.close())
         books.prepare(
@@ -306,7 +306,7 @@ class QualityTests(unittest.TestCase):
     def test_frozen_diverse_calibration_catches_an_always_pass_reviewer(self):
         fixture = Path(__file__).parent / "fixtures/aps_quality_calibration.json"
         self.assertEqual(
-            quality.sha(fixture.read_text()),
+            quality.sha(fixture.read_text(encoding="utf-8")),
             "649dfa0886302e3e91db70e5f9345aa4208fbc85493ba4c9c7dfb0d2ba6401ff",
         )
         export = quality.calibration_inputs(fixture, self.routes[0])

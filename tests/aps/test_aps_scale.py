@@ -248,7 +248,7 @@ class ScaleTests(unittest.TestCase):
 
         with patch.object(tempfile, "mkdtemp", redirect), self.assertRaises(ValueError):
             books.publish(self.db, self.out, overwrite=True)
-        self.assertEqual(target.readlink(), owner)
+        self.assertEqual(target.resolve(), owner.resolve())
         self.assertEqual(owner.read_text(), "owner")
 
     def test_publication_reserves_writer_lock_through_replace_and_next_operation_is_fresh(
@@ -775,7 +775,7 @@ class PublicationRecoveryTests(unittest.TestCase):
         target.symlink_to(self.root / "owner-missing")
         failures = books._restore_publication([record], self.staging)
         self.assertTrue(target.is_symlink())
-        self.assertEqual(target.readlink(), self.root / "owner-missing")
+        self.assertEqual(target.resolve(), (self.root / "owner-missing").resolve())
         self.assertEqual(backup.read_text(), "Prior owner artifact.")
         self.assertTrue(failures)
 

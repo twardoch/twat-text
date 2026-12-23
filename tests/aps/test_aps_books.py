@@ -62,6 +62,7 @@ class APSTests(unittest.TestCase):
             (book / "2-first.md").write_text("Changed.")
             with self.assertRaises(ValueError):
                 aps.prepare(db, [root], "prompt", 100, list, lambda s, n: [s])
+            db.close()
 
     def test_paid_and_automatic_routes_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -69,6 +70,7 @@ class APSTests(unittest.TestCase):
             for models in [["poe:x", "other"], ["auto", "other"], ["model-a"]]:
                 with self.assertRaises(ValueError):
                     aps.run(db, models, "prompt")
+            db.close()
 
     def test_uncertain_attempts_are_not_retried(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -87,6 +89,7 @@ class APSTests(unittest.TestCase):
             aps.run(db, ["a", "b"], "p", complete=uncertain)
             self.assertEqual(len(calls), 1)
             self.assertEqual(db.execute("SELECT state FROM chunks").fetchone()[0], "unknown")
+            db.close()
 
     def test_deleted_book_or_all_markdown_blocks_resume(self):
         for delete_directory in (False, True):
@@ -106,6 +109,7 @@ class APSTests(unittest.TestCase):
                     book.rmdir()
                 with self.assertRaisesRegex(ValueError, "inventory changed"):
                     aps.prepare(db, [root], "p", 100, list, lambda s, n: [s])
+                db.close()
 
     def test_neighbor_context_contains_referent_without_rewriting_it(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -125,6 +129,7 @@ class APSTests(unittest.TestCase):
             self.assertEqual(target, "She flies planes.")
             self.assertIn("Alice is a pilot.", prompt)
             self.assertIn("Rewrite ONLY the TARGET", prompt)
+            db.close()
 
     def test_context_expansion_keeps_user_prompt_and_actual_source_boundaries(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -133,7 +138,7 @@ class APSTests(unittest.TestCase):
             source.mkdir(parents=True)
             code = "```python\nitems = [3, 5]\nfor item in items:\n    if item > 3:\n        print(item)\n```\n"
             target = "The loop runs twice. The if body runs once."
-            (source / "1.md").write_text("# Actual heading\n\n" + code + "\n" + target)
+            (source / "1.md").write_text("# Actual heading\n\n" + code + "\n" + target, newline="\n")
             prompt_path = Path(aps.__file__).with_name("aps-prompt.txt")
             base = prompt_path.read_bytes()
             db = aps.connect(root / "work")
@@ -233,7 +238,7 @@ class APSTests(unittest.TestCase):
                 self.assertEqual(data["neighbors"][0]["ordinal"], 0)
                 self.assertEqual(
                     aps.segmentation_identity()[1]["processor"],
-                    aps.digest(Path(aps.__file__).read_text()),
+                    aps.digest(Path(aps.__file__).read_text(encoding="utf-8")),
                 )
             finally:
                 db.close()
@@ -248,6 +253,7 @@ class APSTests(unittest.TestCase):
             with patch.object(aps, "segmentation_identity", return_value=["changed"]):
                 with self.assertRaisesRegex(ValueError, "settings"):
                     aps.prepare(db, [root], "p", 100, list, lambda s, n: [s])
+            db.close()
 
     def test_known_http_rejection_is_retryable_but_generic_failure_is_unknown(self):
         for error in (ValueError("rejected"), RuntimeError("unknown")):
@@ -273,6 +279,7 @@ class APSTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM books").fetchone()[0], 1)
             aps.prepare(db, [root], "p", 100, list, lambda s, n: [s])
             self.assertEqual(db.execute("SELECT COUNT(*) FROM books").fetchone()[0], 2)
+            db.close()
 
     def test_adjacent_paragraphs_group_and_boundaries_are_checked(self):
         text = "Alice is a pilot.\n\nShe flies planes.\n\nPlanes carry people."
@@ -296,6 +303,7 @@ class APSTests(unittest.TestCase):
                 aps.prepare(db, [root], "p", 100, list, lambda s, n: [s])
             self.assertEqual(db.execute("SELECT COUNT(*) FROM preparation").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0], 1)
+            db.close()
 
     def poe_evidence(self):
         return {
@@ -382,6 +390,7 @@ class APSTests(unittest.TestCase):
             changed["models"]["Kimi-K3.1-Pro-T"]["source"] = "changed"
             with self.assertRaises(ValueError):
                 aps.run(db, ["poe:Kimi-K3.1-Pro-T", "a"], "p", poe_evidence=changed)
+            db.close()
 
     def reconciliation_record(self, row, points=0):
         return {
@@ -539,6 +548,7 @@ class APSTests(unittest.TestCase):
                 (second["rowid"],),
             ).fetchone()[0]
             self.assertEqual(json.loads(stored)["points"], 1)
+            db.close()
 
     def test_interrupted_poe_attempt_blocks_other_submissions(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -566,6 +576,7 @@ class APSTests(unittest.TestCase):
                 db.execute("SELECT outcome FROM attempts").fetchone()[0],
                 "interrupted-unknown",
             )
+            db.close()
 
     def test_nvidia_concrete_provider_pin_keeps_model_route(self):
         route = "freellm:nvidia:z-ai/glm-5.3-flash"

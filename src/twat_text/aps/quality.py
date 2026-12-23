@@ -1083,12 +1083,12 @@ def policy():
     return {
         "version": VERSION,
         "direct_contract": direct.policy(),
-        "implementation": sha(Path(__file__).read_text()),
+        "implementation": sha(Path(__file__).read_text(encoding="utf-8")),
         "audit": sha(AUDIT),
         "source_tokens": 512,
         "candidate_tokens": 1024,
         "segmentation": books.segmentation_identity(),
-        "calibration_fixture": sha(CALIBRATION.read_text()),
+        "calibration_fixture": sha(CALIBRATION.read_text(encoding="utf-8")),
     }
 
 
@@ -1278,7 +1278,7 @@ def recorded_completions(records):
 
 
 def calibration_inputs(path, route):
-    fixture = json.loads(path.read_text())
+    fixture = json.loads(path.read_text(encoding="utf-8"))
     jobs = []
     for case in fixture["cases"]:
         candidate = {
@@ -1296,13 +1296,13 @@ def calibration_inputs(path, route):
                     "prompt": AUDIT,
                 }
             )
-    return {"fixture_sha256": sha(path.read_text()), "policy": policy(), "jobs": jobs}
+    return {"fixture_sha256": sha(path.read_text(encoding="utf-8")), "policy": policy(), "jobs": jobs}
 
 
 def calibration_results(path, route, records, db=None):
     """Evaluate recorded outputs against frozen labels; no model is called here."""
     inputs = calibration_inputs(path, route)
-    expected = {c["id"]: c["expected"] for c in json.loads(path.read_text())["cases"]}
+    expected = {c["id"]: c["expected"] for c in json.loads(path.read_text(encoding="utf-8"))["cases"]}
     verdicts, errors, sizes = {}, {}, []
     for job in inputs["jobs"]:
         record = records.get(job["key"])
@@ -1349,7 +1349,7 @@ def calibration_results(path, route, records, db=None):
 def persist_calibration(db, path, route, records):
     """Freeze calibration evidence; a report alone cannot authorize a reviewer."""
     initialize(db)
-    if sha(path.read_text()) != policy()["calibration_fixture"]:
+    if sha(path.read_text(encoding="utf-8")) != policy()["calibration_fixture"]:
         raise ValueError("Calibration is not the frozen policy fixture")
     if not isinstance(records, dict) or any(not isinstance(v, dict) for v in records.values()):
         raise ValueError("Malformed calibration recordings")
@@ -1388,7 +1388,7 @@ def calibrated(db, route):
         result = calibration_results(CALIBRATION, route, json.loads(row["records"]), db)
         valid = row["inputs"] == encoded(expected_inputs) and result["all_matched"] and encoded(result) == row["result"]
     else:
-        valid = verified_calibration_record(current, CALIBRATION.read_text(), tuple(record))
+        valid = verified_calibration_record(current, CALIBRATION.read_text(encoding="utf-8"), tuple(record))
     if not valid:
         return None
     return row["id"]
@@ -1400,7 +1400,7 @@ def verified_calibration_record(current_policy, fixture_text, record):
     route, saved_policy, fixture_hash, inputs, records, saved_result = record
     if current_policy != saved_policy or sha(fixture_text) != fixture_hash:
         return False
-    if encoded(policy()) != current_policy or CALIBRATION.read_text() != fixture_text:
+    if encoded(policy()) != current_policy or CALIBRATION.read_text(encoding="utf-8") != fixture_text:
         return False
     expected_inputs = calibration_inputs(CALIBRATION, route)
     if inputs != encoded(expected_inputs):
@@ -1466,11 +1466,13 @@ def _cli(
     elif work is None or not (work / "aps.sqlite3").is_file():
         error("An existing APS --work directory is required", 2)
 
-    with (work / "process.lock").open("w") as lock:
+    with (work / "process.lock").open("w", encoding="utf-8") as lock:
         lock_exclusive(lock)
         with closing(books.connect(work)) as db:
             if command == "check-calibration":
-                identity, result = persist_calibration(db, fixture, models[0], json.loads(records.read_text()))
+                identity, result = persist_calibration(
+                    db, fixture, models[0], json.loads(records.read_text(encoding="utf-8"))
+                )
                 print(encoded({**result, "calibration_receipt": identity}))
                 if not result["all_matched"]:
                     raise SystemExit(1)
@@ -1496,11 +1498,11 @@ def _cli(
                     return review(
                         db,
                         models,
-                        Path(books.__file__).with_name("aps-prompt.txt").read_text(),
+                        Path(books.__file__).with_name("aps-prompt.txt").read_text(encoding="utf-8"),
                         complete=(
                             live_completions(db)
                             if command == "review-live"
-                            else recorded_completions(json.loads(records.read_text()))
+                            else recorded_completions(json.loads(records.read_text(encoding="utf-8")))
                         ),
                         input_limit=input_limit,
                         request_limit=request_limit,

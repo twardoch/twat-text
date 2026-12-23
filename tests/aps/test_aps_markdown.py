@@ -108,7 +108,7 @@ class MarkdownTests(unittest.TestCase):
             source = root / "source/book"
             source.mkdir(parents=True)
             text = "# Title\n\nOpening.\n\n" + TABLE + "\nRead word[0].\n"
-            (source / "1.md").write_text(text)
+            (source / "1.md").write_text(text, encoding="utf-8", newline="\n")
             db = books.connect(root / "work")
             try:
                 books.prepare(
@@ -151,7 +151,7 @@ class MarkdownTests(unittest.TestCase):
             source = root / "source/book"
             source.mkdir(parents=True)
             text = "Heading\n=======\n\n" + TABLE + "\n    word = 'A Bee'\n\nRead word[0].\n"
-            (source / "1.md").write_text(text)
+            (source / "1.md").write_text(text, encoding="utf-8", newline="\n")
             db = books.connect(root / "work")
             try:
                 books.prepare(
@@ -189,7 +189,7 @@ class MarkdownTests(unittest.TestCase):
             root = Path(temp)
             source = root / "source/book"
             source.mkdir(parents=True)
-            (source / "1.md").write_text(text)
+            (source / "1.md").write_text(text, encoding="utf-8", newline="\n")
             db = books.connect(root / "work")
             semantic = semantics.connect(root / "semantic")
             try:
@@ -248,7 +248,7 @@ class MarkdownTests(unittest.TestCase):
             root = Path(temp)
             source = root / "source/book"
             source.mkdir(parents=True)
-            (source / "1.md").write_text(text)
+            (source / "1.md").write_text(text, encoding="utf-8", newline="\n")
             db = books.connect(root / "work")
             semantic = semantics.connect(root / "semantic")
             try:

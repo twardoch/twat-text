@@ -51,10 +51,10 @@ def model_identity(route):
 
 
 def policy():
-    definition = json.loads(CONTRACT.read_text())
+    definition = json.loads(CONTRACT.read_text(encoding="utf-8"))
     return {
         "mode": MODE,
-        "implementation": sha(Path(__file__).read_text()),
+        "implementation": sha(Path(__file__).read_text(encoding="utf-8")),
         "contract": sha(definition),
         "contract_definition": definition,
         "route": ROUTE,  # Legacy default; explicit per-route profiles bind new requests.
@@ -64,7 +64,7 @@ def policy():
                 "catalog_url": CATALOG,
                 "privacy": definition["privacy"],
             },
-            **json.loads(MODELS.read_text())["routes"],
+            **json.loads(MODELS.read_text(encoding="utf-8"))["routes"],
         },
         "recheck_seconds": CADENCE,
         "observation_window_seconds": WINDOW,
@@ -175,7 +175,7 @@ class Text(HTMLParser):
 
 
 def contract_observation(now, fetch=get):
-    record = json.loads(CONTRACT.read_text())
+    record = json.loads(CONTRACT.read_text(encoding="utf-8"))
     if now < record["observed_at"]:
         raise ValueError("Contract observation is from the future")
     if now - record["observed_at"] <= CADENCE:
