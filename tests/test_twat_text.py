@@ -73,7 +73,7 @@ def test_format_conversions() -> None:
     assert markdown_to_plain("# Hello [Ada](https://example.com)") == "Hello Ada"
     assert html_to_plain("<h1>Hello</h1><p>Ada &amp; Bob</p>") == "Hello\n\nAda & Bob"
     assert plain_to_html("Hello\n\nAda") == "<p>Hello</p>\n<p>Ada</p>"
-    assert convert_text("**Hello**", source="markdown", target="html") == "<p>Hello</p>"
+    assert convert_text("**Hello**", source="markdown", target="html") == "<p><strong>Hello</strong></p>"
 
 
 def test_context_token_utilities() -> None:

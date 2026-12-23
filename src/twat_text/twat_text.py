@@ -15,6 +15,7 @@ from html.parser import HTMLParser
 from importlib import import_module
 from typing import Any, ClassVar, Literal, Protocol, cast
 
+from markdown_it import MarkdownIt
 from twat.common.cli import run_cli
 
 WHITESPACE_RE = re.compile(r"[ \t\r\f\v]+")
@@ -22,9 +23,7 @@ MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
 URL_RE = re.compile(r"https?://[^\s)>\"]+")
 EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
 NUMBER_RE = re.compile(r"(?<!\w)[+-]?(?:\d+\.\d+|\d+)(?!\w)")
-MARKDOWN_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
-MARKDOWN_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
-MARKDOWN_DECORATION_RE = re.compile(r"[`*_~>#-]+")
+MARKDOWN = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
 
 
 @dataclass
@@ -41,6 +40,7 @@ class _HTMLTextExtractor(HTMLParser):
 
     block_tags: ClassVar[set[str]] = {
         "p",
+        "pre",
         "div",
         "section",
         "article",
@@ -60,6 +60,8 @@ class _HTMLTextExtractor(HTMLParser):
         self.parts: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "img":
+            self.parts.append(dict(attrs).get("alt") or "")
         if tag in self.block_tags:
             self.parts.append("\n")
 
@@ -177,10 +179,7 @@ def extract_numbers(text: str) -> list[float]:
 def markdown_to_plain(text: str) -> str:
     """Convert common Markdown inline/block syntax to plain text."""
 
-    plain = MARKDOWN_IMAGE_RE.sub(r"\1", text)
-    plain = MARKDOWN_LINK_RE.sub(r"\1", plain)
-    plain = MARKDOWN_DECORATION_RE.sub("", plain)
-    return clean_text(plain)
+    return html_to_plain(MARKDOWN.render(text))
 
 
 def html_to_plain(text: str) -> str:
@@ -188,7 +187,8 @@ def html_to_plain(text: str) -> str:
 
     parser = _HTMLTextExtractor()
     parser.feed(text)
-    return clean_text(html.unescape(parser.text()))
+    parser.close()
+    return clean_text(parser.text())
 
 
 def plain_to_html(text: str) -> str:
@@ -203,14 +203,10 @@ def convert_text(
 ) -> str:
     """Convert between simple plain, Markdown, and HTML boundaries."""
 
-    plain = (
-        html_to_plain(text)
-        if source == "html"
-        else markdown_to_plain(text)
-        if source == "markdown"
-        else clean_text(text)
-    )
-    return plain_to_html(plain) if target == "html" else plain
+    if source == "markdown":
+        return MARKDOWN.render(text).rstrip("\n") if target == "html" else markdown_to_plain(text)
+    plain = html_to_plain(text) if source == "html" else text
+    return plain_to_html(plain) if target == "html" else clean_text(plain)
 
 
 def estimate_tokens(text: str, *, chars_per_token: int = 4) -> int:

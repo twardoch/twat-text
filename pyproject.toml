@@ -41,6 +41,7 @@ classifiers = [
 # External packages required for the project to function
 dependencies = [
   "twat>=3.0.0",
+  "markdown-it-py>=3.0.0",
 ]
 
 # Project Authors
@@ -231,7 +232,6 @@ exclude_lines = ["no cov", "if __name__ == .__main__.:", "if TYPE_CHECKING:"]
 # Optional dependencies
 [project.optional-dependencies]
 aps = [
-  "markdown-it-py>=3.0.0",          # CommonMark parser for APS chunk protection
   "semantic-text-splitter>=0.29.0", # Token-bounded semantic chunking
   "cerebrate-file>=1.0.36",         # Qwen tokenizer and chunking helpers
   "loguru>=0.7.0",                  # Structured logging in APS workers
@@ -258,8 +258,7 @@ docs = [
 ]
 
 all = [
-  "twat-llm[all]>=2.7.7",
-  "markdown-it-py>=3.0.0",
+  "twat-llm[all]>=3.0.0",
   "semantic-text-splitter>=0.29.0",
   "cerebrate-file>=1.0.36",
   "loguru>=0.7.0",
@@ -272,7 +271,7 @@ build = [
 ]
 
 # Test environment configuration
-llm = ["twat-llm[all]>=2.7.7"]
+llm = ["twat-llm[all]>=3.0.0"]
 [tool.pytest.ini_options]
 markers = [
   "benchmark: marks tests as benchmarks (select with '-m benchmark')",

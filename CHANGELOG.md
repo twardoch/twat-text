@@ -18,11 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - APS requires `--overwrite` to replace published books or the semantic `current.json` pointer.
   All accepted book destinations are checked against every registered source before publication.
 - Require Python 3.12 or later.
-- `markdown-it-py` is imported only when APS processing needs it, so every `--help` works without the `aps` extra.
+- `markdown-it-py` is now a core dependency.
 - A missing optional dependency now raises an error naming the extra.
 - The `all` extra includes the APS dependencies.
 
 ### Fixed
+
+- Markdown to HTML preserves headings, lists, emphasis, links, code and tables while escaping raw HTML.
+- Plain text conversion preserves punctuation in code and decodes HTML entities once.
 
 - APS checks the private FreeLLM bridge before claiming work. Configure its directory with
   `TWAT_TEXT_FREELLM_PATH`. Free-only pricing depends on the gateway.

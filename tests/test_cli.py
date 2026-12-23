@@ -77,3 +77,40 @@ def test_detect_lang_requests_and_checks_iso_code(capsys: pytest.CaptureFixture[
                 cli.cmd_detect_lang()
             assert exc.value.code == 1
             assert "ISO 639-1" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "text", "expected"),
+    [
+        (
+            "markdown",
+            "html",
+            "# hi\n\n- *one*\n- [two](/url) `a_b`\n\n```\nx < y\n```",
+            (
+                '<h1>hi</h1>\n<ul>\n<li><em>one</em></li>\n<li><a href="/url">two</a> <code>a_b</code></li>\n'
+                "</ul>\n<pre><code>x &lt; y\n</code></pre>"
+            ),
+        ),
+        ("markdown", "html", "<script>bad()</script>", "<p>&lt;script&gt;bad()&lt;/script&gt;</p>"),
+        (
+            "markdown",
+            "html",
+            "| a |\n|---|\n| b |",
+            "<table>\n<thead>\n<tr>\n<th>a</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>b</td>\n</tr>\n</tbody>\n</table>",
+        ),
+        ("plain", "html", "# hi\n\n<a>", "<p># hi</p>\n<p>&lt;a&gt;</p>"),
+        ("markdown", "plain", "# hi\n\n1. [one](/url)\n2. `a_b &lt;`", "hi\n\none\n\na_b &lt;"),
+        (
+            "html",
+            "plain",
+            '<h1>hi</h1><ul><li><a href="/url">one</a></li><li><code>a_b &amp;lt;</code></li></ul>',
+            "hi\n\none\n\na_b &lt;",
+        ),
+    ],
+)
+def test_markdown_command(
+    source: str, target: str, text: str, expected: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with patch("sys.argv", ["twat-text", "markdown", text, f"--source={source}", f"--target={target}"]):
+        cli.main()
+    assert capsys.readouterr().out.strip() == expected
