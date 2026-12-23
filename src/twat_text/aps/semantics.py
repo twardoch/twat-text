@@ -581,7 +581,7 @@ def build(db, run_id, manifest, fragments, routes, complete=infer):
         }
     )
     if stored and stored["id"] != sha(encoded([run_id, config])):
-        raise ValueError("Changed input/prompt/routes: use a new synthesis work directory")
+        raise ValueError("Changed input, prompt, routes or twat-text version: use a new synthesis work directory")
     with db:
         db.execute(
             "INSERT OR IGNORE INTO runs VALUES(?,?,'running')",

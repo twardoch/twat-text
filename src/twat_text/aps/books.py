@@ -275,7 +275,9 @@ def prepare(db, roots, prompt, limit, encode, split):
             existing = db.execute("SELECT fingerprint FROM books WHERE id=?", (book,)).fetchone()
             if existing:
                 if existing[0] != fingerprint:
-                    raise ValueError(f"Changed source/prompt/settings: {book}; use a new work directory")
+                    raise ValueError(
+                        f"Changed source, prompt, settings or twat-text version: {book}; use a new work directory"
+                    )
                 continue
             chunks = []
             for number, (path, text) in enumerate(sources):

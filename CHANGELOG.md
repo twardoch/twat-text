@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading
+
+- APS work folders are tied to the version that made them. Finish open APS runs with 3.0.0 first, or
+  start them again in a new work folder. Older folders are refused, not changed. Reviewer
+  calibrations must be repeated.
+
 ### Fixed
 
 - On Windows, APS publishes books with the exact line endings of the accepted text. Before,
