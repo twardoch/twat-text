@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- APS commands now lock their work directory on Windows without requiring Unix-only `fcntl`.
+
 - Markdown to HTML preserves headings, lists, emphasis, links, code and tables while escaping raw HTML.
 - Plain text conversion preserves punctuation in code and decodes HTML entities once.
 

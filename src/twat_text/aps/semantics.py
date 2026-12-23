@@ -19,6 +19,7 @@ from twat.common.files import atomic_output
 
 from . import books as aps_books
 from . import transport as aps_transport
+from ._lock import lock_exclusive
 
 VERSION = "semantic-v6-calibrated-review"
 INPUT_LIMIT = 24000
@@ -1130,11 +1131,10 @@ def _cli(
     overwrite: bool = False,
 ) -> None:
     """Choose verify-input, run, status or reconcile-job. Separate model routes with commas."""
-    import fcntl
 
     work.mkdir(parents=True, exist_ok=True)
     with (work / "semantics.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lock_exclusive(lock)
         with closing(connect(work)) as db:
             if command == "reconcile-job":
                 reconcile(

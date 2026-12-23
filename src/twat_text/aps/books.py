@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
 from . import transport as aps_transport
 from ._extra import require
+from ._lock import lock_exclusive
 
 
 @cache
@@ -846,11 +847,10 @@ def _cli(
         error(f"{command} requires at least one --root INPUT_DIRECTORY", 2)
     if not 1 <= tokens <= 3000 or workers < 1:
         error("tokens must be 1..3000; workers must be positive", 2)
-    import fcntl
 
     work.mkdir(parents=True, exist_ok=True)
     with (work / "process.lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lock_exclusive(lock)
         db = connect(work)
         if verbose:
             import sys

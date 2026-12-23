@@ -16,6 +16,7 @@ from ._extra import require
 from . import books
 from . import transport
 from . import unorouter as direct
+from ._lock import lock_exclusive
 
 VERSION = "aps-quality-v3-contract-evidence"
 OUTPUT_TOKENS = 6000
@@ -1464,10 +1465,9 @@ def _cli(
         work.mkdir(parents=True, exist_ok=True)
     elif work is None or not (work / "aps.sqlite3").is_file():
         error("An existing APS --work directory is required", 2)
-    import fcntl
 
     with (work / "process.lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lock_exclusive(lock)
         with closing(books.connect(work)) as db:
             if command == "check-calibration":
                 identity, result = persist_calibration(db, fixture, models[0], json.loads(records.read_text()))
