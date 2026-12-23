@@ -2,18 +2,19 @@
 """Private, resumable semantic catalogue from fully assembled APS books."""
 
 import argparse
-from contextlib import closing
-from graphlib import CycleError, TopologicalSorter
 import hashlib
 import importlib.metadata
 import json
-from pathlib import Path
 import sqlite3
 import tempfile
 import time
+from contextlib import closing
+from graphlib import CycleError, TopologicalSorter
+from pathlib import Path
+
+from twat_text._argv import switch_values
 
 from . import books as aps_books
-
 from . import transport as aps_transport
 
 VERSION = "semantic-v6-calibrated-review"
@@ -1126,7 +1127,7 @@ def main():
     parser.add_argument("--resolution", choices=["recovered-response", "confirmed-no-completion"])
     parser.add_argument("--evidence")
     parser.add_argument("--response-file", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(switch_values(parser, ["--verbose"]))
     import fcntl
 
     args.work.mkdir(parents=True, exist_ok=True)

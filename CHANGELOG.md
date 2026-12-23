@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Command line switches accept `=true` or `=false` and reject other values.
+- APS publication refuses to overwrite a source file.
 - The frozen APS calibration files had been reformatted, breaking their recorded checksum.
 - The test environment now installs the APS dependencies.
 

@@ -16,6 +16,8 @@ from html.parser import HTMLParser
 from importlib import import_module
 from typing import Any, ClassVar, Literal, Protocol, cast
 
+from twat_text._argv import switch_values
+
 WHITESPACE_RE = re.compile(r"[ \t\r\f\v]+")
 MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
 URL_RE = re.compile(r"https?://[^\s)>\"]+")
@@ -344,7 +346,7 @@ def main() -> int:
     """Run the twat-text command-line interface."""
 
     parser = build_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(switch_values(parser, ["--lowercase"]))
     if args.command == "clean":
         print(clean_text(args.text, lowercase=args.lowercase))
     elif args.command == "chunk":

@@ -2,23 +2,25 @@
 """Durable APS jobs. Prepare is offline; run sends source text to selected providers."""
 
 import argparse
-from collections import Counter
-from bisect import bisect_left
-from dataclasses import dataclass
-from functools import cache
-from types import MappingProxyType
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import importlib.metadata
 import json
-import os
 import math
-from pathlib import Path
+import os
 import re
 import shutil
 import sqlite3
 import tempfile
 import time
+from bisect import bisect_left
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+from types import MappingProxyType
+
+from twat_text._argv import switch_values
 
 from . import transport as aps_transport
 from ._extra import require
@@ -749,8 +751,15 @@ def _restore_publication(replaced, staging):
     return failures
 
 
+def _refuse_source(target, sources):
+    """Never publish over a source file, whatever name reaches it."""
+    if target.exists() and any(s and os.path.exists(s) and os.path.samefile(target, s) for s in sources):
+        raise ValueError(f"Refusing to overwrite a source file: {target}")
+
+
 def publish(db, output):
     import os
+
     from . import quality as aps_quality
 
     published, replaced = [], []
@@ -779,6 +788,7 @@ def publish(db, output):
                     if not reviewed:
                         continue
                     target = output / (book_id + ".md")
+                    _refuse_source(target, (row["source"] for row in rows))
                     temporary = staging / (str(len(replaced)) + ".new")
                     assembled = "".join(r["response"] for r in rows)
                     with temporary.open("w", encoding="utf-8") as stream:
@@ -822,7 +832,7 @@ def main():
     parser.add_argument("--tokens", type=int, default=1500)
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--verbose", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(switch_values(parser, ["--verbose"]))
     if args.command in ("prepare", "run") and not args.root:
         parser.error(f"{args.command} requires at least one --root INPUT_DIRECTORY")
     if args.tokens < 1 or args.tokens > 3000 or args.workers < 1:

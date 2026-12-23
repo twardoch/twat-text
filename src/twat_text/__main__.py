@@ -20,11 +20,24 @@ def _tokenize(text: str, *, chars_per_token: int = 4) -> int:
     return estimate_tokens(text, chars_per_token=chars_per_token)
 
 
-def _clean(text: str, *, lowercase: bool = False, keep_paragraphs: bool = True) -> str:
+def _flag(name: str, value: object) -> bool:
+    """Parse a CLI boolean. Fire passes ``--flag=false`` as the truthy string "false"."""
+    if isinstance(value, bool):
+        return value
+    text = str(value).lower()
+    if text in ("true", "false"):
+        return text == "true"
+    msg = f"--{name} must be true or false, got {value!r}"
+    raise SystemExit(msg)
+
+
+def _clean(text: str, *, lowercase: bool | str = False, keep_paragraphs: bool | str = True) -> str:
     """Clean whitespace and normalize typography in TEXT."""
     from twat_text.twat_text import clean_text
 
-    return clean_text(text, lowercase=lowercase, keep_paragraphs=keep_paragraphs)
+    return clean_text(
+        text, lowercase=_flag("lowercase", lowercase), keep_paragraphs=_flag("keep_paragraphs", keep_paragraphs)
+    )
 
 
 def _markdown(
