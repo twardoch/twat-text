@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.3] - 2026-12-24
+
+### Documentation
+
+- The code is the same as in the previous version.
+- `AGENTS.md` describes the layout, rules, checks and release of this package.
+- Finished and outdated entries are gone from the planning files.
+
 ## [3.0.2] - 2026-12-23
 
 ### Upgrading
@@ -59,7 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The frozen APS calibration files had been reformatted, breaking their recorded checksum.
 - The test environment now installs the APS dependencies.
 
-## [Unreleased]
+## Before 3.0.0
 
 ### Added
 
